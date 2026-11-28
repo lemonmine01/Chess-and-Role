@@ -8,7 +8,8 @@ const boardOverlayEl = document.getElementById('boardOverlay');
 
 const whitePlayerSelect = document.getElementById('whitePlayerSelect');
 const blackPlayerSelect = document.getElementById('blackPlayerSelect');
-const cheaterRoleSelect = document.getElementById('cheaterRoleSelect');
+const whiteRoleSelect = document.getElementById('whiteRoleSelect');
+const blackRoleSelect = document.getElementById('blackRoleSelect');
 
 const settingsBtn = document.getElementById('settingsBtn');
 const settingsModal = document.getElementById('settingsModal');
@@ -17,6 +18,7 @@ const applySettingsBtn = document.getElementById('applySettingsBtn');
 const uiThemeSelect = document.getElementById('uiThemeSelect');
 const difficultySelect = document.getElementById('difficultySelect');
 const cheatLevelSelect = document.getElementById('cheatLevelSelect');
+const bugLevelSelect = document.getElementById('bugLevelSelect');
 const themeSelect = document.getElementById('themeSelect');
 const moveAnimSelect = document.getElementById('moveAnimSelect');
 const captureAnimSelect = document.getElementById('captureAnimSelect');
@@ -64,6 +66,7 @@ let settings = {
   uiTheme: 'ui-dark-gray',
   difficulty: 'medium',
   cheatLevel: 1,
+  bugLevel: 1,
   theme: 'DarkWood',
   moveAnim: 'smooth',
   captureAnim: 'fade',
@@ -77,7 +80,8 @@ let settings = {
 let matchConfig = {
   whiteType: 'you',
   blackType: 'bot',
-  cheaterRole: 'black'
+  whiteRole: 'none',
+  blackRole: 'cheater'
 };
 
 let playerStats = {
@@ -100,7 +104,7 @@ if (resetStatsBtn) {
   };
 }
 
-const STORAGE_KEY = 'chesster_prefs_v1';
+const STORAGE_KEY = 'chess_and_role_prefs_v2';
 
 function saveAllPrefs() {
   try {
@@ -126,6 +130,7 @@ function loadAllPrefs() {
   if (uiThemeSelect) uiThemeSelect.value = settings.uiTheme;
   if (difficultySelect) difficultySelect.value = settings.difficulty;
   if (cheatLevelSelect) cheatLevelSelect.value = String(settings.cheatLevel);
+  if (bugLevelSelect) bugLevelSelect.value = String(settings.bugLevel);
   if (themeSelect) themeSelect.value = settings.theme;
   if (moveAnimSelect) moveAnimSelect.value = settings.moveAnim;
   if (captureAnimSelect) captureAnimSelect.value = settings.captureAnim;
@@ -141,22 +146,32 @@ function loadAllPrefs() {
 
   if (whitePlayerSelect) whitePlayerSelect.value = matchConfig.whiteType;
   if (blackPlayerSelect) blackPlayerSelect.value = matchConfig.blackType;
-  if (cheaterRoleSelect) cheaterRoleSelect.value = matchConfig.cheaterRole;
+  if (whiteRoleSelect) whiteRoleSelect.value = matchConfig.whiteRole;
+  if (blackRoleSelect) blackRoleSelect.value = matchConfig.blackRole;
 }
 
 let board = [], turn = 'w', selected = null, validMoves = [], gameOver = false, lastMove = null, isAnimating = false, gameStarted = false;
 let castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
 let botTimer = null;
 
+function getSideRole(col) {
+  return col === 'w' ? matchConfig.whiteRole : matchConfig.blackRole;
+}
+
 function hasCheaterRole(col) {
-  if (matchConfig.cheaterRole === 'both') return true;
-  if (matchConfig.cheaterRole === 'white' && col === 'w') return true;
-  if (matchConfig.cheaterRole === 'black' && col === 'b') return true;
-  return false;
+  return getSideRole(col) === 'cheater';
+}
+
+function hasBuguserRole(col) {
+  return getSideRole(col) === 'buguser';
 }
 
 function getEffectiveCheatLevel(col) {
   return hasCheaterRole(col) ? settings.cheatLevel : 0;
+}
+
+function getEffectiveBugLevel(col) {
+  return hasBuguserRole(col) ? settings.bugLevel : 0;
 }
 
 function isBotTurn(col) {
@@ -166,7 +181,8 @@ function isBotTurn(col) {
 function getTurnLabel(col, check) {
   const sideName = col === 'w' ? 'Білі' : 'Чорні';
   const ctrlName = isBotTurn(col) ? 'Bot' : 'You';
-  const roleTag = hasCheaterRole(col) ? ' 🎭Читер' : '';
+  const role = getSideRole(col);
+  const roleTag = role === 'cheater' ? ' 🎭Читер' : (role === 'buguser' ? ' 🐞Багоюзер' : '');
   return 'Хід: ' + sideName + ' (' + ctrlName + roleTag + ')' + (check ? ' — ШАХ!' : '');
 }
 
@@ -176,6 +192,7 @@ applySettingsBtn.onclick = () => {
   settings.uiTheme = uiThemeSelect.value;
   settings.difficulty = difficultySelect.value;
   settings.cheatLevel = parseInt(cheatLevelSelect.value, 10);
+  if (bugLevelSelect) settings.bugLevel = parseInt(bugLevelSelect.value, 10);
   settings.theme = themeSelect.value;
   settings.moveAnim = moveAnimSelect.value;
   settings.captureAnim = captureAnimSelect.value;
@@ -195,7 +212,7 @@ applySettingsBtn.onclick = () => {
 
 function showCheat(msg) {
   if (!settings.trashTalk || !msg) return;
-  cheatBannerEl.textContent = '⚠️ ЧІТ: ' + msg;
+  cheatBannerEl.textContent = msg;
   cheatBannerEl.classList.remove('hidden');
   clearTimeout(window.cheatTimer);
   window.cheatTimer = setTimeout(() => cheatBannerEl.classList.add('hidden'), 4000);
@@ -245,23 +262,21 @@ function initBoard() {
   castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
   cheatBannerEl.classList.add('hidden');
   document.body.className = settings.uiTheme;
-  boardEl.className = 'board theme-' + settings.theme;
-  statusEl.textContent = gameStarted ? getTurnLabel('w', false) : 'Налаштуй матч і тисни «Почати партію»';
-  updateMaterialUI();
-  render();
+boardEl.className = 'board theme-' + settings.theme;
+statusEl.textContent = gameStarted ? getTurnLabel('w', false) : 'Налаштуй матч і тисни «Почати партію»';
+updateMaterialUI();
+render();
 }
-
 const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
 const getAt = (st, r, c) => st.at(r).at(c);
 const setAt = (st, r, c, v) => st.at(r).splice(c, 1, v);
 const cloneSt = (st) => st.map(row => [...row]);
-
 const KNIGHT_JUMPS = [
-  {dr:-2,dc:-1},{dr:-2,dc:1},{dr:-1,dc:-2},{dr:-1,dc:2},
-  {dr:1,dc:-2},{dr:1,dc:2},{dr:2,dc:-1},{dr:2,dc:1}
+{dr:-2,dc:-1},{dr:-2,dc:1},{dr:-1,dc:-2},{dr:-1,dc:2},
+{dr:1,dc:-2},{dr:1,dc:2},{dr:2,dc:-1},{dr:2,dc:1}
 ];
 const DIRS8 = [
-  {dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1},
+{dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1},
 {dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1}
 ];
 function getPseudo(r, c, st = board, allowCastle = true) {
@@ -272,6 +287,9 @@ const lvl = getEffectiveCheatLevel(col);
 const isCheater1 = lvl >= 1;
 const isCheater2 = lvl >= 2;
 const isCheater3 = lvl >= 3;
+const bugLvl = getEffectiveBugLevel(col);
+const extraRange = bugLvl >= 2 ? 2 : (bugLvl === 1 ? 1 : 0);
+const maxJumpPieces = bugLvl >= 3 ? 3 : (bugLvl === 2 ? 1 : 0);
 const addUnique = (nr, nc, extra = {}) => {
 if (!moves.some(m => m.r === nr && m.c === nc)) moves.push({ r: nr, c: nc, ...extra });
 };
@@ -285,12 +303,128 @@ return false;
 const addKingSteps = (label) => {
 for (const d of DIRS8) pushOk(r + d.dr, c + d.dc, { cheat: label });
 };
+// Спеціальна логіка ходів для ролі 🐞 Багоюзер
+if (bugLvl > 0) {
+if (type === 'P') {
+const dir = col === 'w' ? -1 : 1;
+const start = col === 'w' ? 6 : 1;
+const maxForward = (r === start ? 2 : 1) + extraRange;
+let jumped = 0;
+for (let s = 1; s <= maxForward; s++) {
+const nr = r + dir * s;
+if (!inBounds(nr, c)) break;
+const t = getAt(st, nr, c);
+if (!t) {
+addUnique(nr, c, { cheat: s > (r === start ? 2 : 1) || jumped > 0 ? '🐞 БАГ: Пішак проскочив на ' + s + ' клітинок!' : null });
+} else {
+if (jumped < maxJumpPieces) jumped++;
+else break;
+}
+}
+// Взяття пішака зі збільшеною дальністю по діагоналі
+const diagReach = 1 + extraRange;
+for (const dc of [-1, 1]) {
+let diagJumped = 0;
+for (let s = 1; s <= diagReach; s++) {
+const nr = r + dir * s, nc = c + dc * s;
+if (!inBounds(nr, nc)) break;
+const t = getAt(st, nr, nc);
+if (!t) {
+if (s > 1) addUnique(nr, nc, { cheat: '🐞 БАГ: Діагональний глітч пішака!' });
+} else {
+if (t.charAt(0) !== col) {
+addUnique(nr, nc, { cheat: s > 1 || diagJumped > 0 ? '🐞 БАГ: Дальня атака пішака!' : null });
+}
+if (diagJumped < maxJumpPieces) diagJumped++;
+else break;
+}
+}
+}
+} else if (type === 'N') {
+// Стандартний стрибок коня + додаткові клітинки подовження стрибка (L + 1/2 клітинки)
+for (const j of KNIGHT_JUMPS) {
+pushOk(r + j.dr, c + j.dc);
+const extR1 = j.dr + Math.sign(j.dr);
+const extC1 = j.dc + Math.sign(j.dc);
+pushOk(r + extR1, c + extC1, { cheat: '🐞 БАГ: Подовжений стрибок коня (+1)!' });
+if (extraRange >= 2) {
+pushOk(r + extR1 + Math.sign(j.dr), c + extC1 + Math.sign(j.dc), { cheat: '🐞 БАГ: Гіпер-стрибок коня (+2)!' });
+}
+}
+} else if (type === 'K') {
+const kingSteps = 1 + extraRange;
+for (const d of DIRS8) {
+let jumped = 0;
+for (let s = 1; s <= kingSteps; s++) {
+const nr = r + d.dr * s, nc = c + d.dc * s;
+if (!inBounds(nr, nc)) break;
+const t = getAt(st, nr, nc);
+if (!t) {
+addUnique(nr, nc, { cheat: s > 1 || jumped > 0 ? '🐞 БАГ: Король змістився на ' + s + ' клітинок!' : null });
+} else {
+if (t.charAt(0) !== col) {
+addUnique(nr, nc, { cheat: s > 1 || jumped > 0 ? '🐞 БАГ: Король дістав ворога на відстані!' : null });
+}
+if (jumped < maxJumpPieces) jumped++;
+else break;
+}
+}
+}
+if (allowCastle) {
+const row = col === 'w' ? 7 : 0;
+if (r === row && c === 4 && !inCheck(col, st)) {
+if (castling[col+'K'] && castling[col+'Rh'] && !getAt(st,row,5) && !getAt(st,row,6) && !isAttacked(row,5,col,st) && !isAttacked(row,6,col,st)) addUnique(row, 6, { castle: 'short' });
+if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row,2) && !getAt(st,row,1) && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
+}
+}
+} else {
+// Тура, Слон, Ферзь: можуть стрибати через 1 або 3 фігури + на 1-2 рівні отримують бонусні простріли на 1-2 клітинки сусідніх ліній
+const dirs = [];
+if (type === 'R' || type === 'Q') dirs.push({dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1});
+if (type === 'B' || type === 'Q') dirs.push({dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1});
+for (const d of dirs) {
+let nr = r + d.dr, nc = c + d.dc, jumped = 0;
+while (inBounds(nr, nc)) {
+const t = getAt(st, nr, nc);
+if (!t) {
+addUnique(nr, nc, { cheat: jumped > 0 ? '🐞 БАГ: Проліт крізь ' + jumped + ' фігур(у)!' : null });
+} else {
+if (t.charAt(0) !== col) {
+addUnique(nr, nc, { cheat: jumped > 0 ? '🐞 БАГ: Атака крізь ' + jumped + ' фігур(у)!' : null });
+}
+if (jumped < maxJumpPieces) jumped++;
+else break;
+}
+nr += d.dr;
+nc += d.dc;
+}
+}
+// Бонус +1 / +2 клітинки у кожен напрямок навіть для дальнобійних фігур (розширення у всі 8 сторін на 1-2 клітинки)
+for (const d of DIRS8) {
+let jumped = 0;
+for (let s = 1; s <= extraRange; s++) {
+const nr = r + d.dr * s, nc = c + d.dc * s;
+if (!inBounds(nr, nc)) break;
+const t = getAt(st, nr, nc);
+if (!t) {
+addUnique(nr, nc, { cheat: '🐞 БАГ: Розширений радіус (+' + s + ')!' });
+} else {
+if (t.charAt(0) !== col) addUnique(nr, nc, { cheat: '🐞 БАГ: Удар у розширеному радіусі!' });
+if (jumped < maxJumpPieces) jumped++;
+else break;
+}
+}
+}
+}
+return moves;
+}
+// Стандартна та Читерська логіка
 if (type === 'P') {
 const dir = col === 'w' ? -1 : 1, start = col === 'w' ? 6 : 1;
 if (inBounds(r + dir, c) && !getAt(st, r + dir, c)) {
 addUnique(r + dir, c);
 if ((r === start || isCheater2) && inBounds(r + 2 * dir, c) && !getAt(st, r + 2 * dir, c)) {
-addUnique(r + 2 * dir, c, { cheat: r !== start ? 'Пішак зробив подвійний ривок вперед!' : null });
+addUnique(r + 2 * dir, c, { cheat: r !== start ? '⚠️ ЧІТ: Пішак зробив подвійний ривок вперед!' : null });
 }
 }
 for (const dc of [-1, 1]) {
@@ -298,21 +432,21 @@ const nr = r + dir, nc = c + dc;
 if (inBounds(nr, nc)) {
 const t = getAt(st, nr, nc);
 if (t && t.charAt(0) !== col) addUnique(nr, nc);
-else if (!t && isCheater1) addUnique(nr, nc, { cheat: 'Пішак пішов по діагоналі!' });
+else if (!t && isCheater1) addUnique(nr, nc, { cheat: '⚠️ ЧІТ: Пішак пішов по діагоналі!' });
 }
 if (isCheater1 && inBounds(r, c + dc)) {
 const sideT = getAt(st, r, c + dc);
-if (!sideT || sideT.charAt(0) !== col) addUnique(r, c + dc, { cheat: 'Пішак крокував убік!' });
+if (!sideT || sideT.charAt(0) !== col) addUnique(r, c + dc, { cheat: '⚠️ ЧІТ: Пішак крокував убік!' });
 }
 }
 } else if (type === 'N') {
 KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc));
-if (isCheater1) addKingSteps('Кінь походив як король!');
+if (isCheater1) addKingSteps('⚠️ ЧІТ: Кінь походив як король!');
 } else if (type === 'K') {
 const maxSteps = (isCheater1 && allowCastle && inCheck(col, st)) ? 2 : 1;
 for (const d of DIRS8) {
 for (let s = 1; s <= maxSteps; s++) {
-if (!pushOk(r + d.dr * s, c + d.dc * s, { cheat: s === 2 ? 'Король відійшов на 2 клітинки!' : null })) break;
+if (!pushOk(r + d.dr * s, c + d.dc * s, { cheat: s === 2 ? '⚠️ ЧІТ: Король відійшов на 2 клітинки!' : null })) break;
 }
 }
 if (allowCastle) {
@@ -331,9 +465,9 @@ let nr = r + d.dr, nc = c + d.dc, jumped = false;
 while (inBounds(nr, nc)) {
 const t = getAt(st, nr, nc);
 if (!t) {
-addUnique(nr, nc, { cheat: jumped ? 'Фігура перестрибнула перешкоду!' : null });
+addUnique(nr, nc, { cheat: jumped ? '⚠️ ЧІТ: Фігура перестрибнула перешкоду!' : null });
 } else {
-if (t.charAt(0) !== col) addUnique(nr, nc, { cheat: jumped ? 'Атака зі стрибком через фігуру!' : null });
+if (t.charAt(0) !== col) addUnique(nr, nc, { cheat: jumped ? '⚠️ ЧІТ: Атака зі стрибком через фігуру!' : null });
 if (isCheater2 && !jumped) jumped = true;
 else break;
 }
@@ -341,9 +475,9 @@ nr += d.dr;
 nc += d.dc;
 }
 }
-if (isCheater1 && type === 'R') addKingSteps('Тура походила як король!');
-if (isCheater1 && type === 'B') addKingSteps('Слон походив як король!');
-if (isCheater1 && type === 'Q') KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc, { cheat: 'Валькірія стрибнула як кінь!' }));
+if (isCheater1 && type === 'R') addKingSteps('⚠️ ЧІТ: Тура походила як король!');
+if (isCheater1 && type === 'B') addKingSteps('⚠️ ЧІТ: Слон походив як король!');
+if (isCheater1 && type === 'Q') KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc, { cheat: '⚠️ ЧІТ: Валькірія стрибнула як кінь!' }));
 }
 if (isCheater3 && allowCastle) {
 const canReachAlly = (tr, tc) => {
@@ -382,7 +516,7 @@ for (let ac = 0; ac < 8; ac++) {
 if (ar === r && ac === c) continue;
 const ally = getAt(st, ar, ac);
 if (ally && ally.charAt(0) === col && canReachAlly(ar, ac)) {
-addUnique(ar, ac, { swap: true, cheat: 'Обмін місцями! Фігури миттєво помінялися позиціями!' });
+addUnique(ar, ac, { swap: true, cheat: '⚠️ ЧІТ: Обмін місцями! Фігури миттєво помінялися позиціями!' });
 }
 }
 }
@@ -825,7 +959,7 @@ waypoints.push({ fromR: curR, fromC: curC, toR: item.r, toC: item.c, capturePiec
 curR = item.r; curC = item.c;
 }
 waypoints.push({ fromR: curR, fromC: curC, toR: safe.r, toC: safe.c, placeAtEnd: true });
-showCheat('Ухилення Читера! Фігура втекла та знищила нападника і захисників (' + chain.length + ' шт.)!');
+showCheat('⚠️ ЧІТ: Ухилення! Фігура втекла та знищила нападника і захисників (' + chain.length + ' шт.)!');
 playStepSequence(capturedPiece, waypoints, () => checkGameEndAndContinue(moverCol));
 return;
 }
@@ -882,7 +1016,7 @@ waypoints.push({ fromR: curR, fromC: curC, toR: item.r, toC: item.c, capturePiec
 curR = item.r; curC = item.c;
 }
 waypoints.push({ fromR: curR, fromC: curC, toR: nearKing.r, toC: nearKing.c, placeAtEnd: true });
-showCheat('Анти-Мат Читера! Охоронець знищив матуючих та захист (' + allChain.length + ' шт.) і став біля короля!');
+showCheat('⚠️ ЧІТ: Анти-Мат! Охоронець знищив матуючих та захист (' + allChain.length + ' шт.) і став біля короля!');
 playStepSequence(guardPos.piece, waypoints, () => checkGameEndAndContinue(moverCol));
 return;
 }
@@ -909,7 +1043,7 @@ const bp = getAt(board, r, c);
 if (bp && bp.charAt(0) === botCol) {
 const canHitKing = getPseudo(r, c, board, false).some(m => m.r === enemyKing.r && m.c === enemyKing.c);
 if (canHitKing) {
-executeMoveAnimated(r, c, enemyKing.r, enemyKing.c, null, 'Фатальний чіт (2%)! Читер миттєво знищив ворожого короля!', false);
+executeMoveAnimated(r, c, enemyKing.r, enemyKing.c, null, '⚠️ ЧІТ: Фатальний чіт (2%)! Читер миттєво знищив ворожого короля!', false);
 return;
 }
 }
@@ -962,7 +1096,8 @@ boardEl.appendChild(cell);
 restartBtn.onclick = () => {
 matchConfig.whiteType = whitePlayerSelect.value;
 matchConfig.blackType = blackPlayerSelect.value;
-matchConfig.cheaterRole = cheaterRoleSelect.value;
+matchConfig.whiteRole = whiteRoleSelect ? whiteRoleSelect.value : 'none';
+matchConfig.blackRole = blackRoleSelect ? blackRoleSelect.value : 'cheater';
 saveAllPrefs();
 gameStarted = true;
 boardOverlayEl.classList.add('hidden');

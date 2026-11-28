@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chess & Role — chess with role</title>
+  <title>Chess &amp; Role — Шахи з ролями</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♛</text></svg>">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body class="ui-dark-gray">
   <div class="game-container">
-    <h1>Chess & Role</h1>
+    <h1>Chess &amp; Role</h1>
     <div id="status" class="status">Налаштуй матч і тисни «Почати партію»</div>
     <div id="cheatBanner" class="cheat-banner hidden"></div>
     
@@ -30,6 +30,15 @@
               </select>
             </div>
 
+            <div class="lobby-row">
+              <label for="whiteRoleSelect">Роль Білих:</label>
+              <select id="whiteRoleSelect">
+                <option value="none" selected>Без ролі (Чесні)</option>
+                <option value="cheater">🎭 Читер</option>
+                <option value="buguser">🐞 Багоюзер</option>
+              </select>
+            </div>
+
             <div class="lobby-vs">VS</div>
 
             <div class="lobby-row">
@@ -40,15 +49,12 @@
               </select>
             </div>
 
-            <div class="lobby-divider"></div>
-
             <div class="lobby-row">
-              <label for="cheaterRoleSelect">🎭 Роль Читера:</label>
-              <select id="cheaterRoleSelect">
-                <option value="black" selected>У чорних</option>
-                <option value="white">У білих</option>
-                <option value="both">У кожного (Хаос!)</option>
-                <option value="none">Ні у кого (Чесні шахи)</option>
+              <label for="blackRoleSelect">Роль Чорних:</label>
+              <select id="blackRoleSelect">
+                <option value="cheater" selected>🎭 Читер</option>
+                <option value="buguser">🐞 Багоюзер</option>
+                <option value="none">Без ролі (Чесні)</option>
               </select>
             </div>
           </div>
@@ -96,11 +102,20 @@
       </div>
 
       <div class="setting-group">
-        <label for="cheatLevelSelect">Рівень ролі Читера:</label>
+        <label for="cheatLevelSelect">Рівень ролі 🎭 Читера:</label>
         <select id="cheatLevelSelect">
           <option value="1" selected>1 — Хитрий (Суперходи фігур)</option>
           <option value="2">2 — Нахабний (Пробивання та ривок пішака)</option>
           <option value="3">3 — Неможливий (Ухилення + Анти-Мат + Обмін)</option>
+        </select>
+      </div>
+
+      <div class="setting-group">
+        <label for="bugLevelSelect">Рівень ролі 🐞 Багоюзера:</label>
+        <select id="bugLevelSelect">
+          <option value="1" selected>1 — Глітч (+1 клітинка у кожен бік)</option>
+          <option value="2">2 — Експлойт (+2 клітинки та стрибок через 1)</option>
+          <option value="3">3 — Краш фізики (+2 клітинки та стрибок через 3)</option>
         </select>
       </div>
 
@@ -152,7 +167,7 @@
 
       <div class="setting-group checkbox-group">
         <input type="checkbox" id="trashTalkCheck">
-        <label for="trashTalkCheck">Повідомлення читера під час злому</label>
+        <label for="trashTalkCheck">Повідомлення під час злому / багу</label>
       </div>
 
       <div class="setting-group checkbox-group">
