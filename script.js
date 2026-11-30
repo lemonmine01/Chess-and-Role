@@ -1031,7 +1031,7 @@ tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 return;
 if (capturedPiece)
-} else if (settings.moveAnim !== 'smooth') {
+} else if (settings.moveAnim !== 'smooth')
   playSound('move');
 }
 
