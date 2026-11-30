@@ -1152,7 +1152,7 @@ return;
 }
 }
 checkGameEndAndContinue(moverCol);
-}
+
 function executeMoveAnimated(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false) {
 const piece = getAt(board, fromR, fromC);
 animatePieceMove(fromR, fromC, toR, toC, piece, () => {
