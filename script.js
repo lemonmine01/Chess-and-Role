@@ -269,8 +269,9 @@ function initBoard() {
   ];
   turn = 'w'; selected = null; validMoves = []; gameOver = false; lastMove = null; isAnimating = false;
   castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
-  cheatBannerEl.classList.add('hidden');
-  document.body.className = settings.uiTheme;
+  poisonedPieces = [];
+cheatBannerEl.classList.add('hidden');
+document.body.className = settings.uiTheme;
 boardEl.className = 'board theme-' + settings.theme;
 statusEl.textContent = gameStarted ? getTurnLabel('w', false) : 'Налаштуй матч і тисни «Почати партію»';
 updateMaterialUI();
@@ -312,7 +313,6 @@ return false;
 const addKingSteps = (label) => {
 for (const d of DIRS8) pushOk(r + d.dr, c + d.dc, { cheat: label });
 };
-// Спеціальна логіка ходів для ролі 🐞 Багоюзер
 if (bugLvl > 0) {
 if (type === 'P') {
 const dir = col === 'w' ? -1 : 1;
@@ -330,7 +330,6 @@ if (jumped < maxJumpPieces) jumped++;
 else break;
 }
 }
-// Взяття пішака зі збільшеною дальністю по діагоналі
 const diagReach = 1 + extraRange;
 for (const dc of [-1, 1]) {
 let diagJumped = 0;
@@ -350,7 +349,6 @@ else break;
 }
 }
 } else if (type === 'N') {
-// Стандартний стрибок коня + додаткові клітинки подовження стрибка (L + 1/2 клітинки)
 for (const j of KNIGHT_JUMPS) {
 pushOk(r + j.dr, c + j.dc);
 const extR1 = j.dr + Math.sign(j.dr);
@@ -387,7 +385,6 @@ if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row
 }
 }
 } else {
-// Тура, Слон, Ферзь: можуть стрибати через 1 або 3 фігури + на 1-2 рівні отримують бонусні простріли на 1-2 клітинки сусідніх ліній
 const dirs = [];
 if (type === 'R' || type === 'Q') dirs.push({dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1});
 if (type === 'B' || type === 'Q') dirs.push({dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1});
@@ -408,7 +405,6 @@ nr += d.dr;
 nc += d.dc;
 }
 }
-// Бонус +1 / +2 клітинки у кожен напрямок навіть для дальнобійних фігур (розширення у всі 8 сторін на 1-2 клітинки)
 for (const d of DIRS8) {
 let jumped = 0;
 for (let s = 1; s <= extraRange; s++) {
@@ -427,7 +423,6 @@ else break;
 }
 return moves;
 }
-// Стандартна та Читерська логіка
 if (type === 'P') {
 const dir = col === 'w' ? -1 : 1, start = col === 'w' ? 6 : 1;
 if (inBounds(r + dir, c) && !getAt(st, r + dir, c)) {
@@ -451,11 +446,47 @@ if (!sideT || sideT.charAt(0) !== col) addUnique(r, c + dc, { cheat: '⚠️ Ч�
 } else if (type === 'N') {
 KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc));
 if (isCheater1) addKingSteps('⚠️ ЧІТ: Кінь походив як король!');
+if (hasWizardRole(col)) {
+const fullG = [
+{dr:-1, dc:0}, {dr:1, dc:0}, {dr:0, dc:-1}, {dr:0, dc:1},
+{dr:-2, dc:0}, {dr:2, dc:0}, {dr:0, dc:-2}, {dr:0, dc:2}
+];
+fullG.forEach(m => pushOk(r + m.dr, c + m.dc, {
+cheat: '🧙‍♂️ МАГІЯ: Кінь-чарівник пройшов по повній Г!'
+}));
+const higherG = [
+{dr:-3, dc:-1}, {dr:-3, dc:1}, {dr:3, dc:-1}, {dr:3, dc:1},
+{dr:-1, dc:-3}, {dr:1, dc:-3}, {dr:-1, dc:3}, {dr:1, dc:3}
+];
+higherG.forEach(m => pushOk(r + m.dr, c + m.dc, {
+cheat: '🧙‍♂️ МАГІЯ: Високий стрибок коня-чарівника!'
+}));
+const diag1 = [
+{dr:-1, dc:-1}, {dr:-1, dc:1}, {dr:1, dc:-1}, {dr:1, dc:1}
+];
+diag1.forEach(m => pushOk(r + m.dr, c + m.dc, {
+cheat: '🧙‍♂️ МАГІЯ: Діагональний крок коня-чарівника!'
+}));
+}
 } else if (type === 'K') {
 const maxSteps = (isCheater1 && allowCastle && inCheck(col, st)) ? 2 : 1;
 for (const d of DIRS8) {
 for (let s = 1; s <= maxSteps; s++) {
 if (!pushOk(r + d.dr * s, c + d.dc * s, { cheat: s === 2 ? '⚠️ ЧІТ: Король відійшов на 2 клітинки!' : null })) break;
+}
+}
+if (hasWizardRole(col)) {
+const diagDirs = [
+{ dr: -1, dc: -1 }, { dr: -1, dc: 1 },
+{ dr: 1, dc: -1 },  { dr: 1, dc: 1 }
+];
+for (const d of diagDirs) {
+const midR = r + d.dr, midC = c + d.dc;
+if (inBounds(midR, midC) && !getAt(st, midR, midC)) {
+pushOk(r + d.dr * 2, c + d.dc * 2, {
+cheat: '🧙‍♂️ МАГІЯ: Король-чаклун ступив на 2 клітинки по діагоналі!'
+});
+}
 }
 }
 if (allowCastle) {
@@ -465,44 +496,43 @@ if (castling[col+'K'] && castling[col+'Rh'] && !getAt(st,row,5) && !getAt(st,row
 if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row,2) && !getAt(st,row,1) && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
 }
 }
-  } else {
-    const isWizardBishop = type === 'B' && hasWizardRole(col);
-    const dirs = [];
-    if (type === 'R' || type === 'Q') dirs.push({dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1});
-    if (type === 'B' || type === 'Q') dirs.push({dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1});
-    if (isWizardBishop) dirs.push({dr:-1,dc:0},{dr:1,dc:0});
-    for (const d of dirs) {
-      const isWizardVert = isWizardBishop && d.dc === 0;
-      let nr = r + d.dr, nc = c + d.dc, jumped = false;
-      while (inBounds(nr, nc)) {
-        const t = getAt(st, nr, nc);
-        if (!t) {
-          addUnique(nr, nc, {
-            cheat: jumped
-              ? '⚠️ ЧІТ: Фігура перестрибнула перешкоду!'
-              : (isWizardVert ? '🧙‍♂️ МАГІЯ: Слон-чарівник рухається по вертикалі!' : null)
-          });
-        } else {
-          if (t.charAt(0) !== col) {
-            addUnique(nr, nc, {
-              cheat: jumped
-                ? '⚠️ ЧІТ: Атака зі стрибком через фігуру!'
-                : (isWizardBishop ? '🧙‍♂️ МАГІЯ: Вибухове взяття слона-чарівника!' : null)
-            });
-          }
-          if (isCheater2 && !jumped) jumped = true;
-          else break;
-        }
-        nr += d.dr;
-        nc += d.dc;
-      }
-    }
-  
+} else {
+const isWizardBishop = type === 'B' && hasWizardRole(col);
+const dirs = [];
+if (type === 'R' || type === 'Q') dirs.push({dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1});
+if (type === 'B' || type === 'Q') dirs.push({dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1});
+if (isWizardBishop) dirs.push({dr:-1,dc:0},{dr:1,dc:0});
+for (const d of dirs) {
+const isWizardVert = isWizardBishop && d.dc === 0;
+let nr = r + d.dr, nc = c + d.dc, jumped = false;
+while (inBounds(nr, nc)) {
+const t = getAt(st, nr, nc);
+if (!t) {
+addUnique(nr, nc, {
+cheat: jumped
+? '⚠️ ЧІТ: Фігура перестрибнула перешкоду!'
+: (isWizardVert ? '🧙‍♂️ МАГІЯ: Слон-чарівник рухається по вертикалі!' : null)
+});
+} else {
+if (t.charAt(0) !== col) {
+addUnique(nr, nc, {
+cheat: jumped
+? '⚠️ ЧІТ: Атака зі стрибком через фігуру!'
+: (isWizardBishop ? '🧙‍♂️ МАГІЯ: Вибухове взяття слона-чарівника!' : null)
+});
+}
+if (isCheater2 && !jumped) jumped = true;
+else break;
+}
+nr += d.dr;
+nc += d.dc;
+}
+}
 if (isCheater1 && type === 'R') addKingSteps('⚠️ ЧІТ: Тура походила як король!');
 if (isCheater1 && type === 'B') addKingSteps('⚠️ ЧІТ: Слон походив як король!');
 if (isCheater1 && type === 'Q') KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc, { cheat: '⚠️ ЧІТ: Валькірія стрибнула як кінь!' }));
-if (isCheater3 && allowCastle) {
 }
+if (isCheater3 && allowCastle) {
 const canReachAlly = (tr, tc) => {
 const dr = tr - r, dc = tc - c;
 const isKnightJump = (Math.abs(dr) === 2 && Math.abs(dc) === 1) || (Math.abs(dr) === 1 && Math.abs(dc) === 2);
@@ -623,103 +653,94 @@ for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (getAt(st, r, c) === 
 return null;
 }
 function applyWizardPushback(st, targetR, targetC, wizardCol) {
-  let pushedCount = 0;
-  for (const d of DIRS8) {
-    const adjR = targetR + d.dr;
-    const adjC = targetC + d.dc;
-    if (!inBounds(adjR, adjC)) continue;
-
-    const neighbor = getAt(st, adjR, adjC);
-    if (neighbor && neighbor.charAt(0) !== wizardCol && neighbor.charAt(1) !== 'K') {
-      const pushR = adjR + d.dr;
-      const pushC = adjC + d.dc;
-      if (inBounds(pushR, pushC) && !getAt(st, pushR, pushC)) {
-        setAt(st, pushR, pushC, neighbor);
-        setAt(st, adjR, adjC, null);
-        pushedCount++;
-      }
-    }
-  }
-  return pushedCount;
+let pushedCount = 0;
+for (const d of DIRS8) {
+const adjR = targetR + d.dr;
+const adjC = targetC + d.dc;
+if (!inBounds(adjR, adjC)) continue;
+const neighbor = getAt(st, adjR, adjC);
+if (neighbor && neighbor.charAt(0) !== wizardCol && neighbor.charAt(1) !== 'K') {
+const pushR = adjR + d.dr;
+const pushC = adjC + d.dc;
+if (inBounds(pushR, pushC) && !getAt(st, pushR, pushC)) {
+setAt(st, pushR, pushC, neighbor);
+setAt(st, adjR, adjC, null);
+pushedCount++;
 }
-
+}
+}
+return pushedCount;
+}
 function applyQueenRookPoison(targetR, targetC, wizardCol) {
-  const rookDirs = [
-    { dr: -1, dc: 0 }, { dr: 1, dc: 0 },
-    { dr: 0, dc: -1 }, { dr: 0, dc: 1 }
-  ];
-  let infectedCount = 0;
-
-  for (const d of rookDirs) {
-    let nr = targetR + d.dr;
-    let nc = targetC + d.dc;
-    while (inBounds(nr, nc)) {
-      const target = getAt(board, nr, nc);
-      if (target && target.charAt(0) !== wizardCol && target.charAt(1) !== 'K') {
-        const existing = poisonedPieces.find(p => p.r === nr && p.c === nc);
-        if (existing) {
-          existing.turnsLeft = Math.min(existing.turnsLeft, 5);
-        } else {
-          poisonedPieces.push({ r: nr, c: nc, turnsLeft: 5 });
-          infectedCount++;
-        }
-      }
-      nr += d.dr;
-      nc += d.dc;
-    }
-  }
-  return infectedCount;
+const rookDirs = [
+{ dr: -1, dc: 0 }, { dr: 1, dc: 0 },
+{ dr: 0, dc: -1 }, { dr: 0, dc: 1 }
+];
+let infectedCount = 0;
+for (const d of rookDirs) {
+let nr = targetR + d.dr;
+let nc = targetC + d.dc;
+while (inBounds(nr, nc)) {
+const target = getAt(board, nr, nc);
+if (target && target.charAt(0) !== wizardCol && target.charAt(1) !== 'K') {
+const existing = poisonedPieces.find(p => p.r === nr && p.c === nc);
+if (existing) {
+existing.turnsLeft = Math.min(existing.turnsLeft, 5);
+} else {
+poisonedPieces.push({ r: nr, c: nc, turnsLeft: 5 });
+infectedCount++;
 }
-
+}
+nr += d.dr;
+nc += d.dc;
+}
+}
+return infectedCount;
+}
 function tickPoisonEffects() {
-  if (!poisonedPieces.length) return;
-  const survivors = [];
-  let diedCount = 0;
-
-  for (const item of poisonedPieces) {
-    const piece = getAt(board, item.r, item.c);
-    if (!piece) continue;
-
-    item.turnsLeft -= 1;
-    if (item.turnsLeft <= 0) {
-      playSound('capture');
-      spawnCaptureFade(item.r, item.c, piece);
-      setAt(board, item.r, item.c, null);
-      diedCount++;
-    } else {
-      survivors.push(item);
-    }
-  }
-
-  poisonedPieces = survivors;
-  if (diedCount > 0) {
-    showCheat('☠️ ОТРУТА: ' + diedCount + ' отруєних фігур(и) загинули!');
-    updateMaterialUI();
-  }
+if (!poisonedPieces.length) return;
+const survivors = [];
+let diedCount = 0;
+for (const item of poisonedPieces) {
+const piece = getAt(board, item.r, item.c);
+if (!piece) continue;
+item.turnsLeft -= 1;
+if (item.turnsLeft <= 0) {
+playSound('capture');
+spawnCaptureFade(item.r, item.c, piece);
+setAt(board, item.r, item.c, null);
+diedCount++;
+} else {
+survivors.push(item);
 }
-
+}
+poisonedPieces = survivors;
+if (diedCount > 0) {
+showCheat('☠️ ОТРУТА: ' + diedCount + ' отруєних фігур(и) загинули!');
+updateMaterialUI();
+}
+}
 function applySimMove(st, m) {
-  const sim = cloneSt(st);
-  const p = getAt(sim, m.fromR, m.fromC);
-  if (m.swap) {
-    const ally = getAt(sim, m.toR, m.toC);
-    setAt(sim, m.toR, m.toC, p);
-    setAt(sim, m.fromR, m.fromC, ally);
-    return sim;
-  }
-  const captured = getAt(sim, m.toR, m.toC);
-  setAt(sim, m.toR, m.toC, p);
-  setAt(sim, m.fromR, m.fromC, null);
-  if (m.castle === 'short') { setAt(sim, m.fromR, 5, getAt(sim, m.fromR, 7)); setAt(sim, m.fromR, 7, null); }
-  if (m.castle === 'long') { setAt(sim, m.fromR, 3, getAt(sim, m.fromR, 0)); setAt(sim, m.fromR, 0, null); }
-  if (p === 'wP' && m.toR === 0) setAt(sim, m.toR, m.toC, 'wQ');
-  if (p === 'bP' && m.toR === 7) setAt(sim, m.toR, m.toC, 'bQ');
-  if (captured && p && p.charAt(1) === 'B' && hasWizardRole(p.charAt(0))) {
-    applyWizardPushback(sim, m.toR, m.toC, p.charAt(0));
-  }
-  return sim;
+const sim = cloneSt(st);
+const p = getAt(sim, m.fromR, m.fromC);
+if (m.swap) {
+const ally = getAt(sim, m.toR, m.toC);
+setAt(sim, m.toR, m.toC, p);
+setAt(sim, m.fromR, m.fromC, ally);
+return sim;
 }
-
+const captured = getAt(sim, m.toR, m.toC);
+setAt(sim, m.toR, m.toC, p);
+setAt(sim, m.fromR, m.fromC, null);
+if (m.castle === 'short') { setAt(sim, m.fromR, 5, getAt(sim, m.fromR, 7)); setAt(sim, m.fromR, 7, null); }
+if (m.castle === 'long') { setAt(sim, m.fromR, 3, getAt(sim, m.fromR, 0)); setAt(sim, m.fromR, 0, null); }
+if (p === 'wP' && m.toR === 0) setAt(sim, m.toR, m.toC, 'wQ');
+if (p === 'bP' && m.toR === 7) setAt(sim, m.toR, m.toC, 'bQ');
+if (captured && p && p.charAt(1) === 'B' && hasWizardRole(p.charAt(0))) {
+applyWizardPushback(sim, m.toR, m.toC, p.charAt(0));
+}
+return sim;
+}
 function getLegal(r, c, st = board) {
 const p = getAt(st, r, c);
 if (!p) return [];
@@ -1028,19 +1049,15 @@ lastMove = { fromR, fromC, toR, toC };
 if (cheatMsg) showCheat(cheatMsg);
 if (settings.moveAnim !== 'smooth') playSound('move');
 tickPoisonEffects();
-    checkGameEndAndContinue(moverCol);
-    return;
-  }
-
-  const capturedPiece = getAt(board, toR, toC);
-
-  
+checkGameEndAndContinue(moverCol);
+return;
+}
+const capturedPiece = getAt(board, toR, toC);
 const movedPoison = poisonedPieces.find(item => item.r === fromR && item.c === fromC);
-
 poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
 if (movedPoison) {
-  movedPoison.r = toR;
-  movedPoison.c = toC;
+movedPoison.r = toR;
+movedPoison.c = toC;
 }
 setAt(board, toR, toC, p);
 setAt(board, fromR, fromC, null);
@@ -1057,23 +1074,23 @@ if (fromR === 0 && fromC === 7) castling.bRh = false;
 if (p === 'wP' && toR === 0) setAt(board, toR, toC, 'wQ');
 if (p === 'bP' && toR === 7) setAt(board, toR, toC, 'bQ');
 if (capturedPiece) {
-  playSound('capture');
-  if (p.charAt(1) === 'B' && hasWizardRole(moverCol)) {
-    const pushed = applyWizardPushback(board, toR, toC, moverCol);
-    if (pushed > 0) {
-      showCheat('🧙‍♂️ МАГІЯ: Слон-чарівник відштовхнув ворожих фігур: ' + pushed + '!');
-    }
-  }
-  if (p.charAt(1) === 'Q' && hasWizardRole(moverCol)) {
-    const infected = applyQueenRookPoison(toR, toC, moverCol);
-    if (infected > 0) {
-      showCheat('☠️ МАГІЯ: Ферзь-чарівник отруїв ворогів по лініях (' + infected + ' шт.)!');
-    }
-  }
-  render();
-  spawnCaptureFade(toR, toC, capturedPiece);
+playSound('capture');
+if (p.charAt(1) === 'B' && hasWizardRole(moverCol)) {
+const pushed = applyWizardPushback(board, toR, toC, moverCol);
+if (pushed > 0) {
+showCheat('🧙‍♂️ МАГІЯ: Слон-чарівник відштовхнув ворожих фігур: ' + pushed + '!');
+}
+}
+if (p.charAt(1) === 'Q' && hasWizardRole(moverCol)) {
+const infected = applyQueenRookPoison(toR, toC, moverCol);
+if (infected > 0) {
+showCheat('☠️ МАГІЯ: Ферзь-чарівник отруїв ворогів по лініях (' + infected + ' шт.)!');
+}
+}
+render();
+spawnCaptureFade(toR, toC, capturedPiece);
 } else if (settings.moveAnim !== 'smooth') {
-  playSound('move');
+playSound('move');
 }
 if (capturedPiece && capturedPiece !== oppCol + 'K' && getEffectiveCheatLevel(oppCol) >= 3) {
 const safe = findSafeSquareNear(toR, toC, oppCol, board);
@@ -1087,7 +1104,10 @@ curR = item.r; curC = item.c;
 }
 waypoints.push({ fromR: curR, fromC: curC, toR: safe.r, toC: safe.c, placeAtEnd: true });
 showCheat('⚠️ ЧІТ: Ухилення! Фігура втекла та знищила нападника і захисників (' + chain.length + ' шт.)!');
-playStepSequence(capturedPiece, waypoints, () => checkGameEndAndContinue(moverCol));
+playStepSequence(capturedPiece, waypoints, () => {
+tickPoisonEffects();
+checkGameEndAndContinue(moverCol);
+});
 return;
 }
 }
@@ -1144,14 +1164,18 @@ curR = item.r; curC = item.c;
 }
 waypoints.push({ fromR: curR, fromC: curC, toR: nearKing.r, toC: nearKing.c, placeAtEnd: true });
 showCheat('⚠️ ЧІТ: Анти-Мат! Охоронець знищив матуючих та захист (' + allChain.length + ' шт.) і став біля короля!');
-playStepSequence(guardPos.piece, waypoints, () => checkGameEndAndContinue(moverCol));
+playStepSequence(guardPos.piece, waypoints, () => {
+tickPoisonEffects();
+checkGameEndAndContinue(moverCol);
+});
 return;
 }
 }
 }
 }
+tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
-
+}
 function executeMoveAnimated(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false) {
 const piece = getAt(board, fromR, fromC);
 animatePieceMove(fromR, fromC, toR, toC, piece, () => {
@@ -1205,7 +1229,8 @@ render();
 }
 function render() {
 boardEl.innerHTML = '';
-for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
 const cell = document.createElement('div');
 cell.className = 'cell ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
 if (selected && selected.r === r && selected.c === c) cell.classList.add('selected');
@@ -1215,14 +1240,20 @@ const targetP = getAt(board, r, c);
 cell.classList.add(targetP && targetP.charAt(0) !== turn ? 'valid-capture' : 'valid-move');
 }
 const p = getAt(board, r, c);
-if (p) { const span = document.createElement('span'); span.textContent = SYMBOLS[p]; span.className = p.charAt(0) === 'w' ? 'piece-white' : 'piece-black'; cell.appendChild(span); }
+if (p) {
+const span = document.createElement('span');
+span.textContent = SYMBOLS[p];
+span.className = p.charAt(0) === 'w' ? 'piece-white' : 'piece-black';
+cell.appendChild(span);
 const poisonInfo = poisonedPieces.find(item => item.r === r && item.c === c);
 if (poisonInfo) {
-  cell.title = 'Отруєно! Загине через ходів: ' + poisonInfo.turnsLeft;
-  cell.style.boxShadow = 'inset 0 0 12px rgba(168, 85, 247, 0.95)';
+cell.title = 'Отруєно! Загине через ходів: ' + poisonInfo.turnsLeft;
+cell.style.boxShadow = 'inset 0 0 12px rgba(168, 85, 247, 0.95)';
+}
 }
 cell.onclick = () => onCellClick(r, c);
 boardEl.appendChild(cell);
+}
 }
 }
 restartBtn.onclick = () => {
