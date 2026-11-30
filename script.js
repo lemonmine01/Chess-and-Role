@@ -907,7 +907,7 @@ playSound('smooth');
 isAnimating = true;
 if (settings.moveAnim === 'smooth') {
 const ghost = document.createElement('div');
-ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black');
+ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + (hasWizardRole(piece.charAt(0)) ? ' wizard-' + piece.charAt(1) : '');
 ghost.textContent = SYMBOLS[piece];
 ghost.style.left = (fromC * 60) + 'px';
 ghost.style.top = (fromR * 60) + 'px';
@@ -1243,7 +1243,7 @@ const p = getAt(board, r, c);
 if (p) {
 const span = document.createElement('span');
 span.textContent = SYMBOLS[p];
-span.className = p.charAt(0) === 'w' ? 'piece-white' : 'piece-black';
+span.className = (p.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + (hasWizardRole(p.charAt(0)) ? ' wizard-' + p.charAt(1) : '');
 cell.appendChild(span);
 const poisonInfo = poisonedPieces.find(item => item.r === r && item.c === c);
 if (poisonInfo) {

@@ -568,3 +568,27 @@ color: #ef4444;
 50% { transform: scale(1.03); }
 100% { transform: scale(1); }
 }
+
+/* Магічні кольори для БІЛИХ фігур Чарівника (яскраві, світлі) */
+.piece-white.wizard-P { color: #b8eaca !important; } /* Світло-смарагдовий пішак */
+.piece-white.wizard-R { color: #faaa55 !important; } /* Світло-помаранчева тура */
+.piece-white.wizard-B { color: #befff5 !important; } /* Світло-бірюзовий слон */
+.piece-white.wizard-N { color: #8ddbff !important; } /* Світло-блакитний кінь */
+.piece-white.wizard-Q { color: #d1a5ff !important; } /* Світло-фіолетовий ферзь */
+.piece-white.wizard-K { color: #ff6c6c !important; } /* Світло-червоний король */
+
+.piece-white[class*="wizard-"] {
+  text-shadow: 0 0 8px currentColor, 0 2px 3px #000000, 0 0 2px #000000;
+}
+
+/* Магічні кольори для ЧОРНИХ фігур Чарівника (глибокі, темні) */
+.piece-black.wizard-P { color: #122318 !important; } /* Темно-зелений пішак */
+.piece-black.wizard-R { color: #5f1e05 !important; } /* Темно-помаранчева тура */
+.piece-black.wizard-B { color: #022522 !important; } /* Темно-бірюзовий слон */
+.piece-black.wizard-N { color: #010f17 !important; } /* Темно-блакитний кінь */
+.piece-black.wizard-Q { color: #1a0230 !important; } /* Темно-фіолетовий ферзь */
+.piece-black.wizard-K { color: #3d0303 !important; } /* Темно-червоний король */
+
+.piece-black[class*="wizard-"] {
+  text-shadow: 0 0 6px currentColor, 0 1px 2px rgba(255, 255, 255, 0.45);
+}
