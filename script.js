@@ -498,20 +498,7 @@ if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row
       }
     }
  {
-let nr = r + d.dr, nc = c + d.dc, jumped = false;
-while (inBounds(nr, nc)) {
-const t = getAt(st, nr, nc);
-if (!t) {
-addUnique(nr, nc, { cheat: jumped ? '⚠️ ЧІТ: Фігура перестрибнула перешкоду!' : null });
-} else {
-if (t.charAt(0) !== col) addUnique(nr, nc, { cheat: jumped ? '⚠️ ЧІТ: Атака зі стрибком через фігуру!' : null });
-if (isCheater2 && !jumped) jumped = true;
-else break;
-}
-nr += d.dr;
-nc += d.dc;
-}
-}
+  
 if (isCheater1 && type === 'R') addKingSteps('⚠️ ЧІТ: Тура походила як король!');
 if (isCheater1 && type === 'B') addKingSteps('⚠️ ЧІТ: Слон походив як король!');
 if (isCheater1 && type === 'Q') KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc, { cheat: '⚠️ ЧІТ: Валькірія стрибнула як кінь!' }));
