@@ -1034,8 +1034,7 @@ tickPoisonEffects();
 
   const capturedPiece = getAt(board, toR, toC);
 
-
-const capturedPiece = getAt(board, toR, toC);
+  
 const movedPoison = poisonedPieces.find(item => item.r === fromR && item.c === fromC);
 
 poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
