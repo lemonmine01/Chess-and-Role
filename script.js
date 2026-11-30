@@ -1031,9 +1031,7 @@ tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 return;
 if (capturedPiece)
-} else if (settings.moveAnim !== 'smooth')
-  playSound('move');
-}
+
 
 const capturedPiece = getAt(board, toR, toC);
 const movedPoison = poisonedPieces.find(item => item.r === fromR && item.c === fromC);
