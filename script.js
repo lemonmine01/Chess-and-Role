@@ -497,13 +497,12 @@ if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row
         nc += d.dc;
       }
     }
- {
   
 if (isCheater1 && type === 'R') addKingSteps('⚠️ ЧІТ: Тура походила як король!');
 if (isCheater1 && type === 'B') addKingSteps('⚠️ ЧІТ: Слон походив як король!');
 if (isCheater1 && type === 'Q') KNIGHT_JUMPS.forEach(j => pushOk(r + j.dr, c + j.dc, { cheat: '⚠️ ЧІТ: Валькірія стрибнула як кінь!' }));
-}
 if (isCheater3 && allowCastle) {
+}
 const canReachAlly = (tr, tc) => {
 const dr = tr - r, dc = tc - c;
 const isKnightJump = (Math.abs(dr) === 2 && Math.abs(dc) === 1) || (Math.abs(dr) === 1 && Math.abs(dc) === 2);
@@ -1031,26 +1030,13 @@ if (settings.moveAnim !== 'smooth') playSound('move');
 tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 return;
-}
-if (capturedPiece) {
-  playSound('capture');
-  if (p.charAt(1) === 'B' && hasWizardRole(moverCol)) {
-    const pushed = applyWizardPushback(board, toR, toC, moverCol);
-    if (pushed > 0) {
-      showCheat('🧙‍♂️ МАГІЯ: Слон-чарівник відштовхнув ворожих фігур: ' + pushed + '!');
-    }
-  }
-  if (p.charAt(1) === 'Q' && hasWizardRole(moverCol)) {
-    const infected = applyQueenRookPoison(toR, toC, moverCol);
-    if (infected > 0) {
-      showCheat('☠️ МАГІЯ: Ферзь-чарівник отруїв ворогів по лініях (' + infected + ' шт.)!');
-    }
-  }
-  render();
-  spawnCaptureFade(toR, toC, capturedPiece);
+if (capturedPiece)
 } else if (settings.moveAnim !== 'smooth') {
   playSound('move');
 }
+
+const capturedPiece = getAt(board, toR, toC);
+const movedPoison = poisonedPieces.find(item => item.r === fromR && item.c === fromC);
 
 poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
 if (movedPoison) {
@@ -1072,11 +1058,23 @@ if (fromR === 0 && fromC === 7) castling.bRh = false;
 if (p === 'wP' && toR === 0) setAt(board, toR, toC, 'wQ');
 if (p === 'bP' && toR === 7) setAt(board, toR, toC, 'bQ');
 if (capturedPiece) {
-playSound('capture');
-render();
-spawnCaptureFade(toR, toC, capturedPiece);
+  playSound('capture');
+  if (p.charAt(1) === 'B' && hasWizardRole(moverCol)) {
+    const pushed = applyWizardPushback(board, toR, toC, moverCol);
+    if (pushed > 0) {
+      showCheat('🧙‍♂️ МАГІЯ: Слон-чарівник відштовхнув ворожих фігур: ' + pushed + '!');
+    }
+  }
+  if (p.charAt(1) === 'Q' && hasWizardRole(moverCol)) {
+    const infected = applyQueenRookPoison(toR, toC, moverCol);
+    if (infected > 0) {
+      showCheat('☠️ МАГІЯ: Ферзь-чарівник отруїв ворогів по лініях (' + infected + ' шт.)!');
+    }
+  }
+  render();
+  spawnCaptureFade(toR, toC, capturedPiece);
 } else if (settings.moveAnim !== 'smooth') {
-playSound('move');
+  playSound('move');
 }
 if (capturedPiece && capturedPiece !== oppCol + 'K' && getEffectiveCheatLevel(oppCol) >= 3) {
 const safe = findSafeSquareNear(toR, toC, oppCol, board);
