@@ -1028,9 +1028,11 @@ lastMove = { fromR, fromC, toR, toC };
 if (cheatMsg) showCheat(cheatMsg);
 if (settings.moveAnim !== 'smooth') playSound('move');
 tickPoisonEffects();
-checkGameEndAndContinue(moverCol);
-return;
-if (capturedPiece)
+    checkGameEndAndContinue(moverCol);
+    return;
+  }
+
+  const capturedPiece = getAt(board, toR, toC);
 
 
 const capturedPiece = getAt(board, toR, toC);
