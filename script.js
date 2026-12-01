@@ -171,6 +171,10 @@ function hasWizardRole(col) {
   return getSideRole(col) === 'wizard';
 }
 
+function hasGeneralRole(col) {
+  return getSideRole(col) === 'general';
+}
+
 function getEffectiveCheatLevel(col) {
   return hasCheaterRole(col) ? settings.cheatLevel : 0;
 }
@@ -191,7 +195,9 @@ function getTurnLabel(col, check) {
     ? ' 🎭Читер'
     : (role === 'buguser'
       ? ' 🐞Багоюзер'
-      : (role === 'wizard' ? ' 🧙‍♂️Чарівник' : ''));
+      : (role === 'wizard'
+        ? ' 🧙‍♂️Чарівник'
+        : (role === 'general' ? ' 🎖️Генерал' : '')));
   return 'Хід: ' + sideName + ' (' + ctrlName + roleTag + ')' + (check ? ' — ШАХ!' : '');
 }
 
@@ -267,9 +273,9 @@ function initBoard() {
     ['wP','wP','wP','wP','wP','wP','wP','wP'],
     ['wR','wN','wB','wQ','wK','wB','wN','wR']
   ];
-  turn = 'w'; selected = null; validMoves = []; gameOver = false; lastMove = null; isAnimating = false;
-  castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
-  poisonedPieces = [];
+turn = 'w'; selected = null; validMoves = []; gameOver = false; lastMove = null; isAnimating = false;
+castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
+poisonedPieces = [];
 cheatBannerEl.classList.add('hidden');
 document.body.className = settings.uiTheme;
 boardEl.className = 'board theme-' + settings.theme;
@@ -289,6 +295,37 @@ const DIRS8 = [
 {dr:-1,dc:0},{dr:1,dc:0},{dr:0,dc:-1},{dr:0,dc:1},
 {dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:-1},{dr:1,dc:1}
 ];
+function isArmoredGeneralRook(piece) {
+return Boolean(piece && piece.charAt(1) === 'R' && hasGeneralRole(piece.charAt(0)));
+}
+function hasGeneralBishopBreakthrough(st, r, c, col) {
+if (!hasGeneralRole(col)) return false;
+for (const d of DIRS8) {
+const nr = r + d.dr;
+const nc = c + d.dc;
+if (inBounds(nr, nc) && getAt(st, nr, nc) === col + 'B') {
+return true;
+}
+}
+return false;
+}
+function isLineOfSightClear(st, r0, c0, r1, c1) {
+const dr = r1 - r0;
+const dc = c1 - c0;
+const steps = Math.max(Math.abs(dr), Math.abs(dc)) * 6;
+let prevR = r0, prevC = c0;
+for (let i = 1; i < steps; i++) {
+const t = i / steps;
+const cr = Math.round(r0 + dr * t);
+const cc = Math.round(c0 + dc * t);
+if ((cr === r0 && cc === c0) || (cr === r1 && cc === c1)) continue;
+if (cr === prevR && cc === prevC) continue;
+prevR = cr;
+prevC = cc;
+if (getAt(st, cr, cc)) return false;
+}
+return true;
+}
 function getPseudo(r, c, st = board, allowCastle = true) {
 const p = getAt(st, r, c);
 if (!p) return [];
@@ -340,7 +377,7 @@ const t = getAt(st, nr, nc);
 if (!t) {
 if (s > 1) addUnique(nr, nc, { cheat: '🐞 БАГ: Діагональний глітч пішака!' });
 } else {
-if (t.charAt(0) !== col) {
+if (t.charAt(0) !== col && !isArmoredGeneralRook(t)) {
 addUnique(nr, nc, { cheat: s > 1 || diagJumped > 0 ? '🐞 БАГ: Дальня атака пішака!' : null });
 }
 if (diagJumped < maxJumpPieces) diagJumped++;
@@ -425,22 +462,27 @@ return moves;
 }
 if (type === 'P') {
 const dir = col === 'w' ? -1 : 1, start = col === 'w' ? 6 : 1;
+const bishopOrder = hasGeneralBishopBreakthrough(st, r, c, col);
 if (inBounds(r + dir, c) && !getAt(st, r + dir, c)) {
 addUnique(r + dir, c);
-if ((r === start || isCheater2) && inBounds(r + 2 * dir, c) && !getAt(st, r + 2 * dir, c)) {
-addUnique(r + 2 * dir, c, { cheat: r !== start ? '⚠️ ЧІТ: Пішак зробив подвійний ривок вперед!' : null });
+if ((r === start || isCheater2 || bishopOrder) && inBounds(r + 2 * dir, c) && !getAt(st, r + 2 * dir, c)) {
+const rushMsg = bishopOrder && r !== start
+? '🎖️ НАКАЗ НА ПРОРИВ: Слон прискорив пішака на 2 кроки!'
+: (r !== start ? '⚠️ ЧІТ: Пішак зробив подвійний ривок вперед!' : null);
+addUnique(r + 2 * dir, c, { cheat: rushMsg });
 }
 }
 for (const dc of [-1, 1]) {
 const nr = r + dir, nc = c + dc;
 if (inBounds(nr, nc)) {
 const t = getAt(st, nr, nc);
-if (t && t.charAt(0) !== col) addUnique(nr, nc);
+// Пішаки не можуть пробити броньовану Туру Генерала
+if (t && t.charAt(0) !== col && !isArmoredGeneralRook(t)) addUnique(nr, nc);
 else if (!t && isCheater1) addUnique(nr, nc, { cheat: '⚠️ ЧІТ: Пішак пішов по діагоналі!' });
 }
 if (isCheater1 && inBounds(r, c + dc)) {
 const sideT = getAt(st, r, c + dc);
-if (!sideT || sideT.charAt(0) !== col) addUnique(r, c + dc, { cheat: '⚠️ ЧІТ: Пішак крокував убік!' });
+if (!sideT || (sideT.charAt(0) !== col && !isArmoredGeneralRook(sideT))) addUnique(r, c + dc, { cheat: '⚠️ ЧІТ: Пішак крокував убік!' });
 }
 }
 } else if (type === 'N') {
@@ -468,6 +510,19 @@ diag1.forEach(m => pushOk(r + m.dr, c + m.dc, {
 cheat: '🧙‍♂️ МАГІЯ: Діагональний крок коня-чарівника!'
 }));
 }
+if (hasGeneralRole(col) && allowCastle) {
+KNIGHT_JUMPS.forEach(j => {
+const nr = r + j.dr, nc = c + j.dc;
+if (!inBounds(nr, nc)) return;
+const ally = getAt(st, nr, nc);
+if (ally && ally.charAt(0) === col) {
+addUnique(nr, nc, {
+swap: true,
+cheat: '🎖️ ТАКТИКА: Кінь Генерала помінявся місцями із союзною фігурою!'
+});
+}
+});
+}
 } else if (type === 'K') {
 const maxSteps = (isCheater1 && allowCastle && inCheck(col, st)) ? 2 : 1;
 for (const d of DIRS8) {
@@ -486,6 +541,36 @@ if (inBounds(midR, midC) && !getAt(st, midR, midC)) {
 pushOk(r + d.dr * 2, c + d.dc * 2, {
 cheat: '🧙‍♂️ МАГІЯ: Король-чаклун ступив на 2 клітинки по діагоналі!'
 });
+}
+}
+}
+if (hasGeneralRole(col)) {
+const orthoDirs = [
+{ dr: -1, dc: 0 }, { dr: 1, dc: 0 },
+{ dr: 0, dc: -1 }, { dr: 0, dc: 1 }
+];
+for (const d of orthoDirs) {
+const midR = r + d.dr, midC = c + d.dc;
+const step2R = r + d.dr * 2, step2C = c + d.dc * 2;
+if (inBounds(step2R, step2C) && !getAt(st, midR, midC) && !getAt(st, step2R, step2C)) {
+addUnique(step2R, step2C, {
+cheat: '🎖️ МАРШ ГЕНЕРАЛА: Король зробив додатковий крок по прямій!'
+});
+}
+}
+for (let tr = 0; tr < 8; tr++) {
+for (let tc = 0; tc < 8; tc++) {
+if (tr === r && tc === c) continue;
+const target = getAt(st, tr, tc);
+// Броньовану Туру Генерала не можна пробити дистанційним пострілом
+if (target && target.charAt(0) !== col && !isArmoredGeneralRook(target)) {
+if (isLineOfSightClear(st, r, c, tr, tc)) {
+addUnique(tr, tc, {
+rangedShoot: true,
+cheat: '🎖️ КРУГОВИЙ ОБСТРІЛ: Король Генерала вразив відкриту ціль!'
+});
+}
+}
 }
 }
 }
@@ -659,7 +744,7 @@ const adjR = targetR + d.dr;
 const adjC = targetC + d.dc;
 if (!inBounds(adjR, adjC)) continue;
 const neighbor = getAt(st, adjR, adjC);
-if (neighbor && neighbor.charAt(0) !== wizardCol && neighbor.charAt(1) !== 'K') {
+if (neighbor && neighbor.charAt(0) !== wizardCol && neighbor.charAt(1) !== 'K' && !isArmoredGeneralRook(neighbor)) {
 const pushR = adjR + d.dr;
 const pushC = adjC + d.dc;
 if (inBounds(pushR, pushC) && !getAt(st, pushR, pushC)) {
@@ -682,7 +767,7 @@ let nr = targetR + d.dr;
 let nc = targetC + d.dc;
 while (inBounds(nr, nc)) {
 const target = getAt(board, nr, nc);
-if (target && target.charAt(0) !== wizardCol && target.charAt(1) !== 'K') {
+if (target && target.charAt(0) !== wizardCol && target.charAt(1) !== 'K' && !isArmoredGeneralRook(target)) {
 const existing = poisonedPieces.find(p => p.r === nr && p.c === nc);
 if (existing) {
 existing.turnsLeft = Math.min(existing.turnsLeft, 5);
@@ -720,6 +805,26 @@ showCheat('☠️ ОТРУТА: ' + diedCount + ' отруєних фігур(и
 updateMaterialUI();
 }
 }
+function triggerGeneralMineExplosion(st, centerR, centerC, enemyCol, isVisual = false) {
+let destroyed = 0;
+for (let dr = -1; dr <= 1; dr++) {
+for (let dc = -1; dc <= 1; dc++) {
+const nr = centerR + dr;
+const nc = centerC + dc;
+if (!inBounds(nr, nc)) continue;
+const target = getAt(st, nr, nc);
+// Броньована Тура Генерала витримує навіть вибух
+if (target && target.charAt(0) === enemyCol && target.charAt(1) !== 'K' && !isArmoredGeneralRook(target)) {
+if (isVisual) {
+spawnCaptureFade(nr, nc, target);
+}
+setAt(st, nr, nc, null);
+destroyed++;
+}
+}
+}
+return destroyed;
+}
 function applySimMove(st, m) {
 const sim = cloneSt(st);
 const p = getAt(sim, m.fromR, m.fromC);
@@ -727,6 +832,14 @@ if (m.swap) {
 const ally = getAt(sim, m.toR, m.toC);
 setAt(sim, m.toR, m.toC, p);
 setAt(sim, m.fromR, m.fromC, ally);
+return sim;
+}
+if (m.rangedShoot) {
+const target = getAt(sim, m.toR, m.toC);
+setAt(sim, m.toR, m.toC, null);
+if (target && target.charAt(1) === 'P' && hasGeneralRole(target.charAt(0))) {
+triggerGeneralMineExplosion(sim, m.toR, m.toC, p.charAt(0), false);
+}
 return sim;
 }
 const captured = getAt(sim, m.toR, m.toC);
@@ -739,6 +852,16 @@ if (p === 'bP' && m.toR === 7) setAt(sim, m.toR, m.toC, 'bQ');
 if (captured && p && p.charAt(1) === 'B' && hasWizardRole(p.charAt(0))) {
 applyWizardPushback(sim, m.toR, m.toC, p.charAt(0));
 }
+if (captured && captured.charAt(1) === 'P' && hasGeneralRole(captured.charAt(0))) {
+triggerGeneralMineExplosion(sim, m.toR, m.toC, p.charAt(0), false);
+}
+if (captured && p && p.charAt(1) === 'Q' && hasGeneralRole(p.charAt(0))) {
+const safeSq = findSafeSquareNear(m.fromR, m.fromC, p.charAt(0), sim);
+if (safeSq) {
+setAt(sim, safeSq.r, safeSq.c, p);
+setAt(sim, m.toR, m.toC, null);
+}
+}
 return sim;
 }
 function getLegal(r, c, st = board) {
@@ -748,7 +871,7 @@ const col = p.charAt(0);
 const enemyKing = (col === 'w' ? 'b' : 'w') + 'K';
 return getPseudo(r, c, st, true).filter(m => {
 if (!m.swap && getAt(st, m.r, m.c) === enemyKing) return false;
-const sim = applySimMove(st, { fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap });
+const sim = applySimMove(st, { fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap, rangedShoot: m.rangedShoot });
 return !inCheck(col, sim);
 });
 }
@@ -756,7 +879,7 @@ function getAllLegal(col, st = board) {
 const all = [];
 for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
 if (getAt(st, r, c) && getAt(st, r, c).charAt(0) === col) {
-getLegal(r, c, st).forEach(m => all.push({ fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap, cheat: m.cheat, target: m.swap ? null : getAt(st, m.r, m.c) }));
+getLegal(r, c, st).forEach(m => all.push({ fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap, rangedShoot: m.rangedShoot, cheat: m.cheat, target: m.swap ? null : getAt(st, m.r, m.c) }));
 }
 }
 return all;
@@ -889,7 +1012,7 @@ return bestList.at(Math.floor(Math.random() * bestList.length));
 function spawnCaptureFade(r, c, piece) {
 if (settings.captureAnim !== 'fade' || !piece) return;
 const ghost = document.createElement('div');
-ghost.className = 'captured-fade-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black');
+ghost.className = 'captured-fade-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + (hasWizardRole(piece.charAt(0)) ? ' wizard-' + piece.charAt(1) : '');
 ghost.textContent = SYMBOLS[piece];
 ghost.style.left = (c * 60) + 'px';
 ghost.style.top = (r * 60) + 'px';
@@ -905,9 +1028,10 @@ if (settings.moveAnim === 'smooth') {
 playSound('smooth');
 }
 isAnimating = true;
+const wizardCls = hasWizardRole(piece.charAt(0)) ? ' wizard-' + piece.charAt(1) : '';
 if (settings.moveAnim === 'smooth') {
 const ghost = document.createElement('div');
-ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + (hasWizardRole(piece.charAt(0)) ? ' wizard-' + piece.charAt(1) : '');
+ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + wizardCls;
 ghost.textContent = SYMBOLS[piece];
 ghost.style.left = (fromC * 60) + 'px';
 ghost.style.top = (fromR * 60) + 'px';
@@ -951,7 +1075,7 @@ steps.push({ r: cr, c: cc });
 }
 }
 const ghost = document.createElement('div');
-ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black');
+ghost.className = 'moving-piece-ghost ' + (piece.charAt(0) === 'w' ? 'piece-white' : 'piece-black') + wizardCls;
 ghost.style.transition = 'none';
 ghost.textContent = SYMBOLS[piece];
 ghost.style.left = (fromC * 60) + 'px';
@@ -1037,7 +1161,7 @@ if (isBotTurn(next) && gameStarted && !gameOver) {
 botTimer = setTimeout(() => runBotTurn(next), 320);
 }
 }
-function finalizeMoveLogic(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false) {
+function finalizeMoveLogic(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false, isRangedShoot = false) {
 const p = getAt(board, fromR, fromC);
 const moverCol = p.charAt(0);
 const oppCol = moverCol === 'w' ? 'b' : 'w';
@@ -1048,6 +1172,26 @@ setAt(board, fromR, fromC, allyPiece);
 lastMove = { fromR, fromC, toR, toC };
 if (cheatMsg) showCheat(cheatMsg);
 if (settings.moveAnim !== 'smooth') playSound('move');
+tickPoisonEffects();
+checkGameEndAndContinue(moverCol);
+return;
+}
+if (isRangedShoot) {
+const shotVictim = getAt(board, toR, toC);
+poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
+if (shotVictim) {
+playSound('capture');
+setAt(board, toR, toC, null);
+spawnCaptureFade(toR, toC, shotVictim);
+if (shotVictim === oppCol + 'P' && hasGeneralRole(oppCol)) {
+const blownUp = triggerGeneralMineExplosion(board, toR, toC, moverCol, true);
+if (blownUp > 0) {
+showCheat('💥 ВИБУХ 3×3: Постріл підірвав пішака-сапера Генерала (' + blownUp + ' шт.)!');
+}
+}
+}
+lastMove = { fromR, fromC, toR, toC };
+if (cheatMsg) showCheat(cheatMsg);
 tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 return;
@@ -1089,6 +1233,25 @@ showCheat('☠️ МАГІЯ: Ферзь-чарівник отруїв воро�
 }
 render();
 spawnCaptureFade(toR, toC, capturedPiece);
+if (capturedPiece === oppCol + 'P' && hasGeneralRole(oppCol)) {
+const blownUp = triggerGeneralMineExplosion(board, toR, toC, moverCol, true);
+if (blownUp > 0) {
+showCheat('💥 ВИБУХ 3×3: Пішак-сапер Генерала підірвав ворогів у радіусі (' + blownUp + ' шт.)!');
+}
+}
+// Ферзь Генерала після взяття відступає у безпечне місце
+if (p.charAt(1) === 'Q' && hasGeneralRole(moverCol) && getAt(board, toR, toC) === p) {
+const safeQueenSq = findSafeSquareNear(fromR, fromC, moverCol, board);
+if (safeQueenSq && !(safeQueenSq.r === toR && safeQueenSq.c === toC)) {
+setAt(board, toR, toC, null);
+showCheat('🎖️ МАНЕВР ГЕНЕРАЛА: Ферзь після атаки відступив у безпечну зону!');
+playStepSequence(p, [{ fromR: toR, fromC: toC, toR: safeQueenSq.r, toC: safeQueenSq.c, placeAtEnd: true }], () => {
+tickPoisonEffects();
+checkGameEndAndContinue(moverCol);
+});
+return;
+}
+}
 } else if (settings.moveAnim !== 'smooth') {
 playSound('move');
 }
@@ -1176,10 +1339,14 @@ return;
 tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 }
-function executeMoveAnimated(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false) {
+function executeMoveAnimated(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false, isRangedShoot = false) {
+if (isRangedShoot) {
+finalizeMoveLogic(fromR, fromC, toR, toC, castle, cheatMsg, false, true);
+return;
+}
 const piece = getAt(board, fromR, fromC);
 animatePieceMove(fromR, fromC, toR, toC, piece, () => {
-finalizeMoveLogic(fromR, fromC, toR, toC, castle, cheatMsg, isSwap);
+finalizeMoveLogic(fromR, fromC, toR, toC, castle, cheatMsg, isSwap, false);
 });
 }
 function runBotTurn(botCol) {
@@ -1194,7 +1361,7 @@ const bp = getAt(board, r, c);
 if (bp && bp.charAt(0) === botCol) {
 const canHitKing = getPseudo(r, c, board, false).some(m => m.r === enemyKing.r && m.c === enemyKing.c);
 if (canHitKing) {
-executeMoveAnimated(r, c, enemyKing.r, enemyKing.c, null, '⚠️ ЧІТ: Фатальний чіт (2%)! Читер миттєво знищив ворожого короля!', false);
+executeMoveAnimated(r, c, enemyKing.r, enemyKing.c, null, '⚠️ ЧІТ: Фатальний чіт (2%)! Читер миттєво знищив ворожого короля!', false, false);
 return;
 }
 }
@@ -1205,7 +1372,7 @@ return;
 const moves = getAllLegal(botCol);
 if (!moves.length) return;
 const chosen = pickBotMove(moves, botCol);
-executeMoveAnimated(chosen.fromR, chosen.fromC, chosen.toR, chosen.toC, chosen.castle, chosen.cheat, chosen.swap);
+executeMoveAnimated(chosen.fromR, chosen.fromC, chosen.toR, chosen.toC, chosen.castle, chosen.cheat, chosen.swap, chosen.rangedShoot);
 }
 function onCellClick(r, c) {
 if (!gameStarted || gameOver || isAnimating || isBotTurn(turn)) return;
@@ -1214,7 +1381,7 @@ if (selected && mv) {
 const sR = selected.r, sC = selected.c;
 selected = null; validMoves = [];
 render();
-executeMoveAnimated(sR, sC, r, c, mv.castle, mv.cheat, mv.swap);
+executeMoveAnimated(sR, sC, r, c, mv.castle, mv.cheat, mv.swap, mv.rangedShoot);
 return;
 }
 const p = getAt(board, r, c);
