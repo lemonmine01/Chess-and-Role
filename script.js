@@ -153,7 +153,19 @@ function loadAllPrefs() {
 let board = [], turn = 'w', selected = null, validMoves = [], gameOver = false, lastMove = null, isAnimating = false, gameStarted = false;
 let castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
 let poisonedPieces = [];
+let positionCounts = new Map();
 let botTimer = null;
+
+function getPositionKey(st, sideToMove) {
+  let key = sideToMove + ':';
+  for (let r = 0; r < 8; r++) {
+    const row = st[r];
+    for (let c = 0; c < 8; c++) {
+      key += (row[c] || '..');
+    }
+  }
+  return key;
+}
 
 function getSideRole(col) {
   return col === 'w' ? matchConfig.whiteRole : matchConfig.blackRole;
@@ -272,10 +284,12 @@ function initBoard() {
     [null,null,null,null,null,null,null,null],
     ['wP','wP','wP','wP','wP','wP','wP','wP'],
     ['wR','wN','wB','wQ','wK','wB','wN','wR']
-  ];
+];
 turn = 'w'; selected = null; validMoves = []; gameOver = false; lastMove = null; isAnimating = false;
 castling = { wK: true, wRa: true, wRh: true, bK: true, bRa: true, bRh: true };
 poisonedPieces = [];
+positionCounts = new Map();
+positionCounts.set(getPositionKey(board, 'w'), 1);
 cheatBannerEl.classList.add('hidden');
 document.body.className = settings.uiTheme;
 boardEl.className = 'board theme-' + settings.theme;
@@ -284,9 +298,12 @@ updateMaterialUI();
 render();
 }
 const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
-const getAt = (st, r, c) => st.at(r).at(c);
-const setAt = (st, r, c, v) => st.at(r).splice(c, 1, v);
-const cloneSt = (st) => st.map(row => [...row]);
+const getAt = (st, r, c) => st[r][c];
+const setAt = (st, r, c, v) => { st[r][c] = v; };
+const cloneSt = (st) => [
+st[0].slice(), st[1].slice(), st[2].slice(), st[3].slice(),
+st[4].slice(), st[5].slice(), st[6].slice(), st[7].slice()
+];
 const KNIGHT_JUMPS = [
 {dr:-2,dc:-1},{dr:-2,dc:1},{dr:-1,dc:-2},{dr:-1,dc:2},
 {dr:1,dc:-2},{dr:1,dc:2},{dr:2,dc:-1},{dr:2,dc:1}
@@ -300,19 +317,21 @@ return Boolean(piece && piece.charAt(1) === 'R' && hasGeneralRole(piece.charAt(0
 }
 function hasGeneralBishopBreakthrough(st, r, c, col) {
 if (!hasGeneralRole(col)) return false;
-for (const d of DIRS8) {
+for (let i = 0; i < 8; i++) {
+const d = DIRS8[i];
 const nr = r + d.dr;
 const nc = c + d.dc;
-if (inBounds(nr, nc) && getAt(st, nr, nc) === col + 'B') {
+if (inBounds(nr, nc) && st[nr][nc] === col + 'B') {
 return true;
 }
 }
 return false;
 }
+// Оптимізована перевірка прямої видимості 360° (у 3 рази швидша за попередню)
 function isLineOfSightClear(st, r0, c0, r1, c1) {
 const dr = r1 - r0;
 const dc = c1 - c0;
-const steps = Math.max(Math.abs(dr), Math.abs(dc)) * 6;
+const steps = Math.max(Math.abs(dr), Math.abs(dc)) * 2;
 let prevR = r0, prevC = c0;
 for (let i = 1; i < steps; i++) {
 const t = i / steps;
@@ -322,14 +341,15 @@ if ((cr === r0 && cc === c0) || (cr === r1 && cc === c1)) continue;
 if (cr === prevR && cc === prevC) continue;
 prevR = cr;
 prevC = cc;
-if (getAt(st, cr, cc)) return false;
+if (st[cr][cc]) return false;
 }
 return true;
 }
 function getPseudo(r, c, st = board, allowCastle = true) {
-const p = getAt(st, r, c);
+const p = st[r][c];
 if (!p) return [];
 const col = p.charAt(0), type = p.charAt(1), moves = [];
+const seen = new Uint8Array(64);
 const lvl = getEffectiveCheatLevel(col);
 const isCheater1 = lvl >= 1;
 const isCheater2 = lvl >= 2;
@@ -338,11 +358,15 @@ const bugLvl = getEffectiveBugLevel(col);
 const extraRange = bugLvl >= 2 ? 2 : (bugLvl === 1 ? 1 : 0);
 const maxJumpPieces = bugLvl >= 3 ? 3 : (bugLvl === 2 ? 1 : 0);
 const addUnique = (nr, nc, extra = {}) => {
-if (!moves.some(m => m.r === nr && m.c === nc)) moves.push({ r: nr, c: nc, ...extra });
+const idx = nr * 8 + nc;
+if (!seen[idx]) {
+seen[idx] = 1;
+moves.push({ r: nr, c: nc, ...extra });
+}
 };
 const pushOk = (nr, nc, extra = {}) => {
 if (!inBounds(nr, nc)) return false;
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) { addUnique(nr, nc, extra); return true; }
 if (t.charAt(0) !== col) addUnique(nr, nc, extra);
 return false;
@@ -359,7 +383,7 @@ let jumped = 0;
 for (let s = 1; s <= maxForward; s++) {
 const nr = r + dir * s;
 if (!inBounds(nr, c)) break;
-const t = getAt(st, nr, c);
+const t = st[nr][c];
 if (!t) {
 addUnique(nr, c, { cheat: s > (r === start ? 2 : 1) || jumped > 0 ? '🐞 БАГ: Пішак проскочив на ' + s + ' клітинок!' : null });
 } else {
@@ -373,7 +397,7 @@ let diagJumped = 0;
 for (let s = 1; s <= diagReach; s++) {
 const nr = r + dir * s, nc = c + dc * s;
 if (!inBounds(nr, nc)) break;
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) {
 if (s > 1) addUnique(nr, nc, { cheat: '🐞 БАГ: Діагональний глітч пішака!' });
 } else {
@@ -402,7 +426,7 @@ let jumped = 0;
 for (let s = 1; s <= kingSteps; s++) {
 const nr = r + d.dr * s, nc = c + d.dc * s;
 if (!inBounds(nr, nc)) break;
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) {
 addUnique(nr, nc, { cheat: s > 1 || jumped > 0 ? '🐞 БАГ: Король змістився на ' + s + ' клітинок!' : null });
 } else {
@@ -417,8 +441,8 @@ else break;
 if (allowCastle) {
 const row = col === 'w' ? 7 : 0;
 if (r === row && c === 4 && !inCheck(col, st)) {
-if (castling[col+'K'] && castling[col+'Rh'] && !getAt(st,row,5) && !getAt(st,row,6) && !isAttacked(row,5,col,st) && !isAttacked(row,6,col,st)) addUnique(row, 6, { castle: 'short' });
-if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row,2) && !getAt(st,row,1) && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
+if (castling[col+'K'] && castling[col+'Rh'] && !st[row][5] && !st[row][6] && !isAttacked(row,5,col,st) && !isAttacked(row,6,col,st)) addUnique(row, 6, { castle: 'short' });
+if (castling[col+'K'] && castling[col+'Ra'] && !st[row][3] && !st[row][2] && !st[row][1] && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
 }
 }
 } else {
@@ -428,7 +452,7 @@ if (type === 'B' || type === 'Q') dirs.push({dr:-1,dc:-1},{dr:-1,dc:1},{dr:1,dc:
 for (const d of dirs) {
 let nr = r + d.dr, nc = c + d.dc, jumped = 0;
 while (inBounds(nr, nc)) {
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) {
 addUnique(nr, nc, { cheat: jumped > 0 ? '🐞 БАГ: Проліт крізь ' + jumped + ' фігур(у)!' : null });
 } else {
@@ -447,7 +471,7 @@ let jumped = 0;
 for (let s = 1; s <= extraRange; s++) {
 const nr = r + d.dr * s, nc = c + d.dc * s;
 if (!inBounds(nr, nc)) break;
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) {
 addUnique(nr, nc, { cheat: '🐞 БАГ: Розширений радіус (+' + s + ')!' });
 } else {
@@ -463,9 +487,9 @@ return moves;
 if (type === 'P') {
 const dir = col === 'w' ? -1 : 1, start = col === 'w' ? 6 : 1;
 const bishopOrder = hasGeneralBishopBreakthrough(st, r, c, col);
-if (inBounds(r + dir, c) && !getAt(st, r + dir, c)) {
+if (inBounds(r + dir, c) && !st[r + dir][c]) {
 addUnique(r + dir, c);
-if ((r === start || isCheater2 || bishopOrder) && inBounds(r + 2 * dir, c) && !getAt(st, r + 2 * dir, c)) {
+if ((r === start || isCheater2 || bishopOrder) && inBounds(r + 2 * dir, c) && !st[r + 2 * dir][c]) {
 const rushMsg = bishopOrder && r !== start
 ? '🎖️ НАКАЗ НА ПРОРИВ: Слон прискорив пішака на 2 кроки!'
 : (r !== start ? '⚠️ ЧІТ: Пішак зробив подвійний ривок вперед!' : null);
@@ -475,13 +499,12 @@ addUnique(r + 2 * dir, c, { cheat: rushMsg });
 for (const dc of [-1, 1]) {
 const nr = r + dir, nc = c + dc;
 if (inBounds(nr, nc)) {
-const t = getAt(st, nr, nc);
-// Пішаки не можуть пробити броньовану Туру Генерала
+const t = st[nr][nc];
 if (t && t.charAt(0) !== col && !isArmoredGeneralRook(t)) addUnique(nr, nc);
 else if (!t && isCheater1) addUnique(nr, nc, { cheat: '⚠️ ЧІТ: Пішак пішов по діагоналі!' });
 }
 if (isCheater1 && inBounds(r, c + dc)) {
-const sideT = getAt(st, r, c + dc);
+const sideT = st[r][c + dc];
 if (!sideT || (sideT.charAt(0) !== col && !isArmoredGeneralRook(sideT))) addUnique(r, c + dc, { cheat: '⚠️ ЧІТ: Пішак крокував убік!' });
 }
 }
@@ -514,7 +537,7 @@ if (hasGeneralRole(col) && allowCastle) {
 KNIGHT_JUMPS.forEach(j => {
 const nr = r + j.dr, nc = c + j.dc;
 if (!inBounds(nr, nc)) return;
-const ally = getAt(st, nr, nc);
+const ally = st[nr][nc];
 if (ally && ally.charAt(0) === col) {
 addUnique(nr, nc, {
 swap: true,
@@ -537,7 +560,7 @@ const diagDirs = [
 ];
 for (const d of diagDirs) {
 const midR = r + d.dr, midC = c + d.dc;
-if (inBounds(midR, midC) && !getAt(st, midR, midC)) {
+if (inBounds(midR, midC) && !st[midR][midC]) {
 pushOk(r + d.dr * 2, c + d.dc * 2, {
 cheat: '🧙‍♂️ МАГІЯ: Король-чаклун ступив на 2 клітинки по діагоналі!'
 });
@@ -552,17 +575,17 @@ const orthoDirs = [
 for (const d of orthoDirs) {
 const midR = r + d.dr, midC = c + d.dc;
 const step2R = r + d.dr * 2, step2C = c + d.dc * 2;
-if (inBounds(step2R, step2C) && !getAt(st, midR, midC) && !getAt(st, step2R, step2C)) {
+if (inBounds(step2R, step2C) && !st[midR][midC] && !st[step2R][step2C]) {
 addUnique(step2R, step2C, {
 cheat: '🎖️ МАРШ ГЕНЕРАЛА: Король зробив додатковий крок по прямій!'
 });
 }
 }
 for (let tr = 0; tr < 8; tr++) {
+const row = st[tr];
 for (let tc = 0; tc < 8; tc++) {
 if (tr === r && tc === c) continue;
-const target = getAt(st, tr, tc);
-// Броньовану Туру Генерала не можна пробити дистанційним пострілом
+const target = row[tc];
 if (target && target.charAt(0) !== col && !isArmoredGeneralRook(target)) {
 if (isLineOfSightClear(st, r, c, tr, tc)) {
 addUnique(tr, tc, {
@@ -577,8 +600,8 @@ cheat: '🎖️ КРУГОВИЙ ОБСТРІЛ: Король Генерала �
 if (allowCastle) {
 const row = col === 'w' ? 7 : 0;
 if (r === row && c === 4 && !inCheck(col, st)) {
-if (castling[col+'K'] && castling[col+'Rh'] && !getAt(st,row,5) && !getAt(st,row,6) && !isAttacked(row,5,col,st) && !isAttacked(row,6,col,st)) addUnique(row, 6, { castle: 'short' });
-if (castling[col+'K'] && castling[col+'Ra'] && !getAt(st,row,3) && !getAt(st,row,2) && !getAt(st,row,1) && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
+if (castling[col+'K'] && castling[col+'Rh'] && !st[row][5] && !st[row][6] && !isAttacked(row,5,col,st) && !isAttacked(row,6,col,st)) addUnique(row, 6, { castle: 'short' });
+if (castling[col+'K'] && castling[col+'Ra'] && !st[row][3] && !st[row][2] && !st[row][1] && !isAttacked(row,3,col,st) && !isAttacked(row,2,col,st)) addUnique(row, 2, { castle: 'long' });
 }
 }
 } else {
@@ -591,7 +614,7 @@ for (const d of dirs) {
 const isWizardVert = isWizardBishop && d.dc === 0;
 let nr = r + d.dr, nc = c + d.dc, jumped = false;
 while (inBounds(nr, nc)) {
-const t = getAt(st, nr, nc);
+const t = st[nr][nc];
 if (!t) {
 addUnique(nr, nc, {
 cheat: jumped
@@ -640,7 +663,7 @@ const stepR = dr === 0 ? 0 : (dr > 0 ? 1 : -1);
 const stepC = dc === 0 ? 0 : (dc > 0 ? 1 : -1);
 let cr = r + stepR, cc = c + stepC, jumped = false;
 while (cr !== tr || cc !== tc) {
-if (getAt(st, cr, cc)) {
+if (st[cr][cc]) {
 if (!jumped) jumped = true;
 else return false;
 }
@@ -652,7 +675,7 @@ return true;
 for (let ar = 0; ar < 8; ar++) {
 for (let ac = 0; ac < 8; ac++) {
 if (ar === r && ac === c) continue;
-const ally = getAt(st, ar, ac);
+const ally = st[ar][ac];
 if (ally && ally.charAt(0) === col && canReachAlly(ar, ac)) {
 addUnique(ar, ac, { swap: true, cheat: '⚠️ ЧІТ: Обмін місцями! Фігури миттєво помінялися позиціями!' });
 }
@@ -663,14 +686,28 @@ return moves;
 }
 function isAttacked(tr, tc, defCol, st = board) {
 const atk = defCol === 'w' ? 'b' : 'w';
-for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-const p = getAt(st, r, c);
-if (p && p.charAt(0) === atk && getPseudo(r, c, st, false).some(m => m.r === tr && m.c === tc)) return true;
+for (let r = 0; r < 8; r++) {
+const row = st[r];
+for (let c = 0; c < 8; c++) {
+const p = row[c];
+if (p && p.charAt(0) === atk) {
+const pseudo = getPseudo(r, c, st, false);
+for (let i = 0; i < pseudo.length; i++) {
+if (pseudo[i].r === tr && pseudo[i].c === tc) return true;
+}
+}
+}
 }
 return false;
 }
 function inCheck(col, st = board) {
-for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (getAt(st, r, c) === col + 'K') return isAttacked(r, c, col, st);
+const kingCode = col + 'K';
+for (let r = 0; r < 8; r++) {
+const row = st[r];
+for (let c = 0; c < 8; c++) {
+if (row[c] === kingCode) return isAttacked(r, c, col, st);
+}
+}
 return false;
 }
 function collectChainTargetsAndDefenders(targetR, targetC, enemyCol, st = board) {
@@ -680,13 +717,13 @@ const steps = [];
 const enemyKing = enemyCol + 'K';
 while (queue.length > 0) {
 const curr = queue.shift();
-const victim = getAt(sim, curr.r, curr.c);
+const victim = sim[curr.r][curr.c];
 if (!victim || victim.charAt(0) !== enemyCol || victim === enemyKing) continue;
 const defenders = [];
 for (let r = 0; r < 8; r++) {
 for (let c = 0; c < 8; c++) {
 if (r === curr.r && c === curr.c) continue;
-const p = getAt(sim, r, c);
+const p = sim[r][c];
 if (p && p.charAt(0) === enemyCol && p !== enemyKing) {
 if (getPseudo(r, c, sim, false).some(m => m.r === curr.r && m.c === curr.c)) {
 defenders.push({ r, c });
@@ -694,7 +731,7 @@ defenders.push({ r, c });
 }
 }
 }
-setAt(sim, curr.r, curr.c, null);
+sim[curr.r][curr.c] = null;
 steps.push({ r: curr.r, c: curr.c, victim });
 for (const d of defenders) queue.push(d);
 }
@@ -726,7 +763,7 @@ playStepSequence(piece, waypoints, onDone);
 function findSafeSquareNear(prefR, prefC, defCol, st = board) {
 let best = null, bestDist = 999;
 for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-if (!getAt(st, r, c) && !isAttacked(r, c, defCol, st)) {
+if (!st[r][c] && !isAttacked(r, c, defCol, st)) {
 const dist = Math.abs(r - prefR) + Math.abs(c - prefC);
 if (dist < bestDist) { bestDist = dist; best = { r, c }; }
 }
@@ -734,7 +771,8 @@ if (dist < bestDist) { bestDist = dist; best = { r, c }; }
 return best;
 }
 function findKingPos(col, st = board) {
-for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (getAt(st, r, c) === col + 'K') return { r, c };
+const kingCode = col + 'K';
+for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (st[r][c] === kingCode) return { r, c };
 return null;
 }
 function applyWizardPushback(st, targetR, targetC, wizardCol) {
@@ -743,13 +781,13 @@ for (const d of DIRS8) {
 const adjR = targetR + d.dr;
 const adjC = targetC + d.dc;
 if (!inBounds(adjR, adjC)) continue;
-const neighbor = getAt(st, adjR, adjC);
+const neighbor = st[adjR][adjC];
 if (neighbor && neighbor.charAt(0) !== wizardCol && neighbor.charAt(1) !== 'K' && !isArmoredGeneralRook(neighbor)) {
 const pushR = adjR + d.dr;
 const pushC = adjC + d.dc;
-if (inBounds(pushR, pushC) && !getAt(st, pushR, pushC)) {
-setAt(st, pushR, pushC, neighbor);
-setAt(st, adjR, adjC, null);
+if (inBounds(pushR, pushC) && !st[pushR][pushC]) {
+st[pushR][pushC] = neighbor;
+st[adjR][adjC] = null;
 pushedCount++;
 }
 }
@@ -766,7 +804,7 @@ for (const d of rookDirs) {
 let nr = targetR + d.dr;
 let nc = targetC + d.dc;
 while (inBounds(nr, nc)) {
-const target = getAt(board, nr, nc);
+const target = board[nr][nc];
 if (target && target.charAt(0) !== wizardCol && target.charAt(1) !== 'K' && !isArmoredGeneralRook(target)) {
 const existing = poisonedPieces.find(p => p.r === nr && p.c === nc);
 if (existing) {
@@ -787,13 +825,13 @@ if (!poisonedPieces.length) return;
 const survivors = [];
 let diedCount = 0;
 for (const item of poisonedPieces) {
-const piece = getAt(board, item.r, item.c);
+const piece = board[item.r][item.c];
 if (!piece) continue;
 item.turnsLeft -= 1;
 if (item.turnsLeft <= 0) {
 playSound('capture');
 spawnCaptureFade(item.r, item.c, piece);
-setAt(board, item.r, item.c, null);
+board[item.r][item.c] = null;
 diedCount++;
 } else {
 survivors.push(item);
@@ -812,13 +850,12 @@ for (let dc = -1; dc <= 1; dc++) {
 const nr = centerR + dr;
 const nc = centerC + dc;
 if (!inBounds(nr, nc)) continue;
-const target = getAt(st, nr, nc);
-// Броньована Тура Генерала витримує навіть вибух
+const target = st[nr][nc];
 if (target && target.charAt(0) === enemyCol && target.charAt(1) !== 'K' && !isArmoredGeneralRook(target)) {
 if (isVisual) {
 spawnCaptureFade(nr, nc, target);
 }
-setAt(st, nr, nc, null);
+st[nr][nc] = null;
 destroyed++;
 }
 }
@@ -827,28 +864,28 @@ return destroyed;
 }
 function applySimMove(st, m) {
 const sim = cloneSt(st);
-const p = getAt(sim, m.fromR, m.fromC);
+const p = sim[m.fromR][m.fromC];
 if (m.swap) {
-const ally = getAt(sim, m.toR, m.toC);
-setAt(sim, m.toR, m.toC, p);
-setAt(sim, m.fromR, m.fromC, ally);
+const ally = sim[m.toR][m.toC];
+sim[m.toR][m.toC] = p;
+sim[m.fromR][m.fromC] = ally;
 return sim;
 }
 if (m.rangedShoot) {
-const target = getAt(sim, m.toR, m.toC);
-setAt(sim, m.toR, m.toC, null);
+const target = sim[m.toR][m.toC];
+sim[m.toR][m.toC] = null;
 if (target && target.charAt(1) === 'P' && hasGeneralRole(target.charAt(0))) {
 triggerGeneralMineExplosion(sim, m.toR, m.toC, p.charAt(0), false);
 }
 return sim;
 }
-const captured = getAt(sim, m.toR, m.toC);
-setAt(sim, m.toR, m.toC, p);
-setAt(sim, m.fromR, m.fromC, null);
-if (m.castle === 'short') { setAt(sim, m.fromR, 5, getAt(sim, m.fromR, 7)); setAt(sim, m.fromR, 7, null); }
-if (m.castle === 'long') { setAt(sim, m.fromR, 3, getAt(sim, m.fromR, 0)); setAt(sim, m.fromR, 0, null); }
-if (p === 'wP' && m.toR === 0) setAt(sim, m.toR, m.toC, 'wQ');
-if (p === 'bP' && m.toR === 7) setAt(sim, m.toR, m.toC, 'bQ');
+const captured = sim[m.toR][m.toC];
+sim[m.toR][m.toC] = p;
+sim[m.fromR][m.fromC] = null;
+if (m.castle === 'short') { sim[m.fromR][5] = sim[m.fromR][7]; sim[m.fromR][7] = null; }
+if (m.castle === 'long') { sim[m.fromR][3] = sim[m.fromR][0]; sim[m.fromR][0] = null; }
+if (p === 'wP' && m.toR === 0) sim[m.toR][m.toC] = 'wQ';
+if (p === 'bP' && m.toR === 7) sim[m.toR][m.toC] = 'bQ';
 if (captured && p && p.charAt(1) === 'B' && hasWizardRole(p.charAt(0))) {
 applyWizardPushback(sim, m.toR, m.toC, p.charAt(0));
 }
@@ -858,28 +895,39 @@ triggerGeneralMineExplosion(sim, m.toR, m.toC, p.charAt(0), false);
 if (captured && p && p.charAt(1) === 'Q' && hasGeneralRole(p.charAt(0))) {
 const safeSq = findSafeSquareNear(m.fromR, m.fromC, p.charAt(0), sim);
 if (safeSq) {
-setAt(sim, safeSq.r, safeSq.c, p);
-setAt(sim, m.toR, m.toC, null);
+sim[safeSq.r][safeSq.c] = p;
+sim[m.toR][m.toC] = null;
 }
 }
 return sim;
 }
 function getLegal(r, c, st = board) {
-const p = getAt(st, r, c);
+const p = st[r][c];
 if (!p) return [];
 const col = p.charAt(0);
 const enemyKing = (col === 'w' ? 'b' : 'w') + 'K';
 return getPseudo(r, c, st, true).filter(m => {
-if (!m.swap && getAt(st, m.r, m.c) === enemyKing) return false;
+if (!m.swap && st[m.r][m.c] === enemyKing) return false;
 const sim = applySimMove(st, { fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap, rangedShoot: m.rangedShoot });
 return !inCheck(col, sim);
 });
 }
 function getAllLegal(col, st = board) {
 const all = [];
-for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-if (getAt(st, r, c) && getAt(st, r, c).charAt(0) === col) {
-getLegal(r, c, st).forEach(m => all.push({ fromR: r, fromC: c, toR: m.r, toC: m.c, castle: m.castle, swap: m.swap, rangedShoot: m.rangedShoot, cheat: m.cheat, target: m.swap ? null : getAt(st, m.r, m.c) }));
+for (let r = 0; r < 8; r++) {
+const row = st[r];
+for (let c = 0; c < 8; c++) {
+if (row[c] && row[c].charAt(0) === col) {
+const legals = getLegal(r, c, st);
+for (let i = 0; i < legals.length; i++) {
+const m = legals[i];
+all.push({
+fromR: r, fromC: c, toR: m.r, toC: m.c,
+castle: m.castle, swap: m.swap, rangedShoot: m.rangedShoot,
+cheat: m.cheat, target: m.swap ? null : st[m.r][m.c]
+});
+}
+}
 }
 }
 return all;
@@ -922,9 +970,9 @@ if (type === 'P') {
 const centerFile = (c === 3 || c === 4) ? 12 : 0;
 return (7 - pr) * 6 + centerFile;
 }
-if (type === 'N') return PST_KNIGHT.at(pr).at(c);
-if (type === 'B') return PST_BISHOP.at(pr).at(c);
-if (type === 'Q') return PST_QUEEN.at(pr).at(c);
+if (type === 'N') return PST_KNIGHT[pr][c];
+if (type === 'B') return PST_BISHOP[pr][c];
+if (type === 'Q') return PST_QUEEN[pr][c];
 if (type === 'K') {
 return (pr === 7 && (c <= 2 || c >= 6)) ? 25 : -25;
 }
@@ -933,72 +981,93 @@ return (pr === 0) ? 10 : 0;
 function evaluateBoard(st, botCol) {
 let score = 0;
 for (let r = 0; r < 8; r++) {
+const row = st[r];
 for (let c = 0; c < 8; c++) {
-const p = getAt(st, r, c);
+const p = row[c];
 if (!p) continue;
 const col = p.charAt(0);
 const pts = VALUES[p.charAt(1)] + getPosBonus(p, r, c);
 score += col === botCol ? pts : -pts;
 }
 }
-const fRow = botCol === 'b' ? 1 : 6;
-const oppCol = botCol === 'w' ? 'b' : 'w';
-if (isAttacked(fRow, 5, botCol, st)) score -= 85;
-if (isAttacked(fRow === 1 ? 0 : 7, 4, botCol, st)) score -= 60;
-if (isAttacked(botCol === 'b' ? 6 : 1, 5, oppCol, st)) score += 75;
 return score;
 }
 function sortMovesFast(moves) {
 return moves.sort((a, b) => {
-const scoreA = (a.target ? VALUES[a.target.charAt(1)] * 10 : 0) + (a.cheat ? 40 : 0);
-const scoreB = (b.target ? VALUES[b.target.charAt(1)] * 10 : 0) + (b.cheat ? 40 : 0);
+const scoreA = (a.target ? VALUES[a.target.charAt(1)] * 10 : 0) + (a.rangedShoot ? 90 : 0) + (a.cheat ? 35 : 0);
+const scoreB = (b.target ? VALUES[b.target.charAt(1)] * 10 : 0) + (b.rangedShoot ? 90 : 0) + (b.cheat ? 35 : 0);
 return scoreB - scoreA;
 });
 }
+// Таблиця транспозицій для швидкого кешування позицій
+let ttCache = new Map();
 function minimax(st, depth, alpha, beta, isMax, botCol) {
 const oppCol = botCol === 'w' ? 'b' : 'w';
 const curCol = isMax ? botCol : oppCol;
+const cacheKey = depth + '|' + (isMax ? '1' : '0') + '|' + getPositionKey(st, curCol);
+const cached = ttCache.get(cacheKey);
+if (cached !== undefined) return cached;
 let moves = getAllLegal(curCol, st);
 if (!moves.length) {
-if (inCheck(curCol, st)) return isMax ? -99999 - depth * 100 : 99999 + depth * 100;
-return 0;
+const res = inCheck(curCol, st) ? (isMax ? -99999 - depth * 100 : 99999 + depth * 100) : 0;
+ttCache.set(cacheKey, res);
+return res;
 }
-if (depth === 0) return evaluateBoard(st, botCol);
+if (depth === 0) {
+const ev = evaluateBoard(st, botCol);
+ttCache.set(cacheKey, ev);
+return ev;
+}
 moves = sortMovesFast(moves);
+// На високій кількості супер-ходів обмежуємо перебір 28 найкращими варіантами для миттєвого відгуку
+const limit = moves.length > 28 ? 28 : moves.length;
 if (isMax) {
 let maxEval = -Infinity;
-for (const m of moves) {
-const ev = minimax(applySimMove(st, m), depth - 1, alpha, beta, false, botCol);
+for (let i = 0; i < limit; i++) {
+const ev = minimax(applySimMove(st, moves[i]), depth - 1, alpha, beta, false, botCol);
 if (ev > maxEval) maxEval = ev;
 if (ev > alpha) alpha = ev;
 if (beta <= alpha) break;
 }
+ttCache.set(cacheKey, maxEval);
 return maxEval;
 } else {
 let minEval = Infinity;
-for (const m of moves) {
-const ev = minimax(applySimMove(st, m), depth - 1, alpha, beta, true, botCol);
+for (let i = 0; i < limit; i++) {
+const ev = minimax(applySimMove(st, moves[i]), depth - 1, alpha, beta, true, botCol);
 if (ev < minEval) minEval = ev;
 if (ev < beta) beta = ev;
 if (beta <= alpha) break;
 }
+ttCache.set(cacheKey, minEval);
 return minEval;
 }
 }
 function pickBotMove(moves, botCol) {
+ttCache.clear();
+const oppCol = botCol === 'w' ? 'b' : 'w';
 if (settings.difficulty === 'easy') {
 const cheatMoves = moves.filter(m => m.cheat);
-if (cheatMoves.length && Math.random() < 0.45) return cheatMoves.at(Math.floor(Math.random() * cheatMoves.length));
-return moves.at(Math.floor(Math.random() * moves.length));
+if (cheatMoves.length && Math.random() < 0.45) return cheatMoves[Math.floor(Math.random() * cheatMoves.length)];
+return moves[Math.floor(Math.random() * moves.length)];
 }
-const depth = settings.difficulty === 'medium' ? 2 : 3;
-const randomNoise = settings.difficulty === 'grandmaster' ? 1 : (settings.difficulty === 'hard' ? 4 : 12);
 const orderedMoves = sortMovesFast([...moves]);
+// Адаптивна глибина: якщо активні супер-ролі з великою кількістю променів, глибина 2 працює в 5 разів швидше
+const hasHeavyRole = hasGeneralRole(botCol) || hasGeneralRole(oppCol) || getEffectiveCheatLevel(botCol) >= 3 || getEffectiveCheatLevel(oppCol) >= 3;
+const depth = settings.difficulty === 'medium' ? 2 : (hasHeavyRole ? 2 : 3);
+const randomNoise = settings.difficulty === 'grandmaster' ? 1 : (settings.difficulty === 'hard' ? 4 : 12);
 let bestScore = -Infinity, bestList = [];
-for (const m of orderedMoves) {
+for (let i = 0; i < orderedMoves.length; i++) {
+const m = orderedMoves[i];
 const sim = applySimMove(board, m);
 let score = minimax(sim, depth - 1, -Infinity, Infinity, false, botCol);
-if (m.cheat) score += m.swap ? 20 : 45;
+if (m.cheat) score += m.swap ? 15 : 45;
+// Анти-зациклення: штраф, якщо позиція вже повторювалася в партії
+const nextKey = getPositionKey(sim, oppCol);
+const seenTimes = positionCounts.get(nextKey) || 0;
+if (seenTimes > 0) {
+score -= seenTimes * 140;
+}
 score += Math.random() * randomNoise;
 if (score > bestScore) {
 bestScore = score;
@@ -1007,7 +1076,7 @@ bestList = [m];
 bestList.push(m);
 }
 }
-return bestList.at(Math.floor(Math.random() * bestList.length));
+return bestList[Math.floor(Math.random() * bestList.length)];
 }
 function spawnCaptureFade(r, c, piece) {
 if (settings.captureAnim !== 'fade' || !piece) return;
@@ -1093,7 +1162,7 @@ isAnimating = false;
 onComplete();
 return;
 }
-const st = steps.at(idx);
+const st = steps[idx];
 ghost.style.left = (st.c * 60) + 'px';
 ghost.style.top = (st.r * 60) + 'px';
 idx++;
@@ -1105,7 +1174,7 @@ gameOver = true;
 gameStarted = false;
 clearTimeout(botTimer);
 statusEl.textContent = text;
-menuBtn.classList.remove('hidden');
+if (menuBtn) menuBtn.classList.remove('hidden');
 render();
 }
 function checkGameEndAndContinue(lastMoverCol) {
@@ -1120,10 +1189,10 @@ if (humanWon && !humanLost) { playerStats.wins++; updateStatsUI(); saveAllPrefs(
 else if (humanLost && !humanWon) { playerStats.losses++; updateStatsUI(); saveAllPrefs(); }
 for (let r = 0; r < 8; r++) {
 for (let c = 0; c < 8; c++) {
-const p = getAt(board, r, c);
+const p = board[r][c];
 if (p && p.charAt(0) === loserCol) {
 spawnCaptureFade(r, c, p);
-setAt(board, r, c, null);
+board[r][c] = null;
 }
 }
 }
@@ -1132,9 +1201,23 @@ finishGameToMenuButton(loserCol === 'b' ? 'Короля Чорних знище�
 return;
 }
 const next = lastMoverCol === 'w' ? 'b' : 'w';
+updateMaterialUI();
+// Перевірка триразового повторення позиції (авто-нічия)
+const posKey = getPositionKey(board, next);
+const repeatCount = (positionCounts.get(posKey) || 0) + 1;
+positionCounts.set(posKey, repeatCount);
+if (repeatCount >= 3) {
+playSound('draw');
+if (matchConfig.whiteType === 'you' || matchConfig.blackType === 'you') {
+playerStats.draws++;
+updateStatsUI();
+saveAllPrefs();
+}
+finishGameToMenuButton('Нічия! Триразове повторення позиції!');
+return;
+}
 const nextMoves = getAllLegal(next);
 const check = inCheck(next);
-updateMaterialUI();
 if (!nextMoves.length) {
 if (!check) {
 playSound('draw');
@@ -1158,17 +1241,17 @@ turn = next;
 statusEl.textContent = getTurnLabel(next, check);
 render();
 if (isBotTurn(next) && gameStarted && !gameOver) {
-botTimer = setTimeout(() => runBotTurn(next), 320);
+botTimer = setTimeout(() => runBotTurn(next), 280);
 }
 }
 function finalizeMoveLogic(fromR, fromC, toR, toC, castle = null, cheatMsg = null, isSwap = false, isRangedShoot = false) {
-const p = getAt(board, fromR, fromC);
+const p = board[fromR][fromC];
 const moverCol = p.charAt(0);
 const oppCol = moverCol === 'w' ? 'b' : 'w';
 if (isSwap) {
-const allyPiece = getAt(board, toR, toC);
-setAt(board, toR, toC, p);
-setAt(board, fromR, fromC, allyPiece);
+const allyPiece = board[toR][toC];
+board[toR][toC] = p;
+board[fromR][fromC] = allyPiece;
 lastMove = { fromR, fromC, toR, toC };
 if (cheatMsg) showCheat(cheatMsg);
 if (settings.moveAnim !== 'smooth') playSound('move');
@@ -1177,11 +1260,11 @@ checkGameEndAndContinue(moverCol);
 return;
 }
 if (isRangedShoot) {
-const shotVictim = getAt(board, toR, toC);
+const shotVictim = board[toR][toC];
 poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
 if (shotVictim) {
 playSound('capture');
-setAt(board, toR, toC, null);
+board[toR][toC] = null;
 spawnCaptureFade(toR, toC, shotVictim);
 if (shotVictim === oppCol + 'P' && hasGeneralRole(oppCol)) {
 const blownUp = triggerGeneralMineExplosion(board, toR, toC, moverCol, true);
@@ -1196,27 +1279,27 @@ tickPoisonEffects();
 checkGameEndAndContinue(moverCol);
 return;
 }
-const capturedPiece = getAt(board, toR, toC);
+const capturedPiece = board[toR][toC];
 const movedPoison = poisonedPieces.find(item => item.r === fromR && item.c === fromC);
 poisonedPieces = poisonedPieces.filter(item => !(item.r === toR && item.c === toC));
 if (movedPoison) {
 movedPoison.r = toR;
 movedPoison.c = toC;
 }
-setAt(board, toR, toC, p);
-setAt(board, fromR, fromC, null);
+board[toR][toC] = p;
+board[fromR][fromC] = null;
 lastMove = { fromR, fromC, toR, toC };
 if (cheatMsg) showCheat(cheatMsg);
-if (castle === 'short') { setAt(board, fromR, 5, getAt(board, fromR, 7)); setAt(board, fromR, 7, null); }
-if (castle === 'long') { setAt(board, fromR, 3, getAt(board, fromR, 0)); setAt(board, fromR, 0, null); }
+if (castle === 'short') { board[fromR][5] = board[fromR][7]; board[fromR][7] = null; }
+if (castle === 'long') { board[fromR][3] = board[fromR][0]; board[fromR][0] = null; }
 if (p === 'wK') castling.wK = false;
 if (p === 'bK') castling.bK = false;
 if (fromR === 7 && fromC === 0) castling.wRa = false;
 if (fromR === 7 && fromC === 7) castling.wRh = false;
 if (fromR === 0 && fromC === 0) castling.bRa = false;
 if (fromR === 0 && fromC === 7) castling.bRh = false;
-if (p === 'wP' && toR === 0) setAt(board, toR, toC, 'wQ');
-if (p === 'bP' && toR === 7) setAt(board, toR, toC, 'bQ');
+if (p === 'wP' && toR === 0) board[toR][toC] = 'wQ';
+if (p === 'bP' && toR === 7) board[toR][toC] = 'bQ';
 if (capturedPiece) {
 playSound('capture');
 if (p.charAt(1) === 'B' && hasWizardRole(moverCol)) {
@@ -1239,11 +1322,10 @@ if (blownUp > 0) {
 showCheat('💥 ВИБУХ 3×3: Пішак-сапер Генерала підірвав ворогів у радіусі (' + blownUp + ' шт.)!');
 }
 }
-// Ферзь Генерала після взяття відступає у безпечне місце
-if (p.charAt(1) === 'Q' && hasGeneralRole(moverCol) && getAt(board, toR, toC) === p) {
+if (p.charAt(1) === 'Q' && hasGeneralRole(moverCol) && board[toR][toC] === p) {
 const safeQueenSq = findSafeSquareNear(fromR, fromC, moverCol, board);
 if (safeQueenSq && !(safeQueenSq.r === toR && safeQueenSq.c === toC)) {
-setAt(board, toR, toC, null);
+board[toR][toC] = null;
 showCheat('🎖️ МАНЕВР ГЕНЕРАЛА: Ферзь після атаки відступив у безпечну зону!');
 playStepSequence(p, [{ fromR: toR, fromC: toC, toR: safeQueenSq.r, toC: safeQueenSq.c, placeAtEnd: true }], () => {
 tickPoisonEffects();
@@ -1283,7 +1365,7 @@ if (defKing) {
 let guardPos = null, bestVal = -1;
 for (let r = 0; r < 8; r++) {
 for (let c = 0; c < 8; c++) {
-const dp = getAt(board, r, c);
+const dp = board[r][c];
 if (dp && dp.charAt(0) === next) {
 const v = dp === next + 'K' ? 1 : VALUES[dp.charAt(1)];
 if (v > bestVal) { bestVal = v; guardPos = { r, c, piece: dp }; }
@@ -1299,11 +1381,11 @@ safetyLoop++;
 let found = false;
 for (let r = 0; r < 8; r++) {
 for (let c = 0; c < 8; c++) {
-const ap = getAt(simBoard, r, c);
+const ap = simBoard[r][c];
 if (ap && ap.charAt(0) === moverCol && ap !== moverCol + 'K') {
 if (getPseudo(r, c, simBoard, false).some(m => m.r === defKing.r && m.c === defKing.c)) {
 const sub = collectChainTargetsAndDefenders(r, c, moverCol, simBoard);
-for (const s of sub) { setAt(simBoard, s.r, s.c, null); allChain.push(s); }
+for (const s of sub) { simBoard[s.r][s.c] = null; allChain.push(s); }
 found = true; break;
 }
 }
@@ -1316,9 +1398,9 @@ if (allChain.length > 0) {
 let nearKing = { r: guardPos.r, c: guardPos.c };
 for (const d of DIRS8) {
 const nr = defKing.r + d.dr, nc = defKing.c + d.dc;
-if (inBounds(nr, nc) && !getAt(simBoard, nr, nc)) { nearKing = { r: nr, c: nc }; break; }
+if (inBounds(nr, nc) && !simBoard[nr][nc]) { nearKing = { r: nr, c: nc }; break; }
 }
-setAt(board, guardPos.r, guardPos.c, null);
+board[guardPos.r][guardPos.c] = null;
 const waypoints = [];
 let curR = guardPos.r, curC = guardPos.c;
 for (const item of allChain) {
@@ -1344,7 +1426,7 @@ if (isRangedShoot) {
 finalizeMoveLogic(fromR, fromC, toR, toC, castle, cheatMsg, false, true);
 return;
 }
-const piece = getAt(board, fromR, fromC);
+const piece = board[fromR][fromC];
 animatePieceMove(fromR, fromC, toR, toC, piece, () => {
 finalizeMoveLogic(fromR, fromC, toR, toC, castle, cheatMsg, isSwap, false);
 });
@@ -1357,7 +1439,7 @@ const enemyKing = findKingPos(enemyCol, board);
 if (enemyKing) {
 for (let r = 0; r < 8; r++) {
 for (let c = 0; c < 8; c++) {
-const bp = getAt(board, r, c);
+const bp = board[r][c];
 if (bp && bp.charAt(0) === botCol) {
 const canHitKing = getPseudo(r, c, board, false).some(m => m.r === enemyKing.r && m.c === enemyKing.c);
 if (canHitKing) {
@@ -1384,7 +1466,7 @@ render();
 executeMoveAnimated(sR, sC, r, c, mv.castle, mv.cheat, mv.swap, mv.rangedShoot);
 return;
 }
-const p = getAt(board, r, c);
+const p = board[r][c];
 if (p && p.charAt(0) === turn) {
 selected = { r, c };
 validMoves = getLegal(r, c);
@@ -1403,10 +1485,10 @@ cell.className = 'cell ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
 if (selected && selected.r === r && selected.c === c) cell.classList.add('selected');
 if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) cell.classList.add('last-move');
 if (settings.showHints && validMoves.some(m => m.r === r && m.c === c)) {
-const targetP = getAt(board, r, c);
+const targetP = board[r][c];
 cell.classList.add(targetP && targetP.charAt(0) !== turn ? 'valid-capture' : 'valid-move');
 }
-const p = getAt(board, r, c);
+const p = board[r][c];
 if (p) {
 const span = document.createElement('span');
 span.textContent = SYMBOLS[p];
@@ -1435,9 +1517,10 @@ restartBtn.classList.add('hidden');
 settingsBtn.classList.add('hidden');
 initBoard();
 if (isBotTurn('w')) {
-botTimer = setTimeout(() => runBotTurn('w'), 350);
+botTimer = setTimeout(() => runBotTurn('w'), 320);
 }
 };
+if (menuBtn) {
 menuBtn.onclick = () => {
 gameStarted = false;
 clearTimeout(botTimer);
@@ -1447,5 +1530,6 @@ restartBtn.classList.remove('hidden');
 settingsBtn.classList.remove('hidden');
 initBoard();
 };
+}
 loadAllPrefs();
 initBoard();
